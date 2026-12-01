@@ -146,3 +146,23 @@ List<Json>? easeRemaining(List<Json> targets, int index) {
       if (i == index) {...s, 'reps': s['reps'] - 1} else {...s},
   ];
 }
+
+List<String> repChanges(List current, List earlier) {
+  final out = <String>[];
+  final oldByLoad = <int, List<int>>{};
+  int key(dynamic s) => (kilograms(s['weight'], s['unit']) * 1000).round();
+  for (final s in earlier) {
+    oldByLoad.putIfAbsent(key(s), () => []).add(s['reps']);
+  }
+  for (final (i, s) in current.indexed) {
+    final baseline = oldByLoad[key(s)];
+    if (baseline == null || baseline.isEmpty) continue;
+    final delta = (s['reps'] as int) - baseline.removeAt(0);
+    if (delta != 0) {
+      out.add(
+        "Set ${i + 1} · ${delta > 0 ? '+' : ''}$delta reps at ${nice(s['weight'])} ${s['unit']}",
+      );
+    }
+  }
+  return out;
+}

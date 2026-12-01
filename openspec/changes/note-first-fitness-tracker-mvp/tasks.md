@@ -27,8 +27,8 @@
 
 ## 5. Fitness history
 
-- [ ] 5.1 Add a chronological timeline and detail views with sources, original notes, linked recovery, and undated imports. Verify that each record opens from the correct account and the source remains visible.
-- [ ] 5.2 Add comparable lifting progress and the body-weight trend. Verify rep changes at equal load on the same setup and a consistent body-weight display with both kg and lb inputs.
+- [x] 5.1 Add a chronological timeline and detail views with sources, original notes, linked recovery, and undated imports. Verify that each record opens from the correct account and the source remains visible.
+- [x] 5.2 Add comparable lifting progress and the body-weight trend. Verify rep changes at equal load on the same setup and a consistent body-weight display with both kg and lb inputs.
 
 ## 6. External data imports
 
