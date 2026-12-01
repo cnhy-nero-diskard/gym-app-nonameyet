@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'account.dart';
 import 'history.dart';
 import 'gym.dart';
+import 'weights.dart';
 import 'import_notes.dart';
 import 'rest_timer.dart';
 import 'journal_store.dart';
@@ -82,6 +83,15 @@ class _JournalHomeState extends State<JournalHome> {
       appBar: AppBar(
         title: Text(page == 0 ? 'Today' : 'History'),
         actions: [
+          if (page == 1)
+            IconButton(
+              tooltip: 'Import weigh-ins',
+              icon: const Icon(Icons.monitor_weight_outlined),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => WeightImport(store: store)),
+              ),
+            ),
           IconButton(
             tooltip: 'Gym equipment',
             icon: const Icon(Icons.fitness_center),
