@@ -22,8 +22,8 @@
 - [x] 4.1 Add an editable gym profile with stations, aliases, attachments, shared stations, and known load increments. Verify that cable tower and handle variants can be selected and recalled independently.
 - [x] 4.2 Add paste, review, and reuse for routines and integrate Next into the note. Verify that exercises can be finished out of order and that same-station suggestions keep other unfinished exercises available.
 - [x] 4.3 Add model-assisted substitutions constrained by the gym list and stations marked busy. Verify that choosing a substitute updates the routine item and that a completed log records the actual variant.
-- [ ] 4.4 Show comparable prior sets and explain optional progression targets. Verify same-setup matching, repeat and accept choices, known weight increments, and the fallback for missing or unconfirmed history.
-- [ ] 4.5 Connect the chosen plan to the rest display and optional Hard feedback. Verify that a revision applies only to remaining targets and that the finished note supplies the actual weight and reps.
+- [x] 4.4 Show comparable prior sets and explain optional progression targets. Verify same-setup matching, repeat and accept choices, known weight increments, and the fallback for missing or unconfirmed history.
+- [x] 4.5 Connect the chosen plan to the rest display and optional Hard feedback. Verify that a revision applies only to remaining targets and that the finished note supplies the actual weight and reps.
 
 ## 5. Fitness history
 

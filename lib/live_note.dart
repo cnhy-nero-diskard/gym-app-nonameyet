@@ -10,6 +10,7 @@ import 'model.dart';
 import 'guidance.dart';
 import 'routine.dart';
 import 'swap.dart';
+import 'plan_panel.dart';
 import 'rest_timer.dart';
 import 'training_context.dart';
 
@@ -36,6 +37,29 @@ class _LiveNoteState extends State<LiveNote> {
   List<String> busy = [];
   Json? get active => items.where((i) => i['id'] == activeId).firstOrNull;
   late final StreamSubscription<DocumentSnapshot<Fields>> gymSubscription;
+  late final historyStream = widget.store.sessions.snapshots();
+  void updateItem(Json item) {
+    items = [
+      for (final row in items)
+        if (row['id'] == item['id']) item else row,
+    ];
+    savePlan();
+  }
+
+  void startRest() {
+    final current = active;
+    if (current == null || current['targets'] == null) {
+      savePlan();
+      return;
+    }
+    final cursor = current['cursor'] as int? ?? 0;
+    updateItem({
+      ...current,
+      'cursor': (cursor + 1).clamp(0, (current['targets'] as List).length),
+      'hardProposal': false,
+    });
+  }
+
   void savePlan() {
     editing = true;
     setState(() {});
@@ -389,6 +413,28 @@ class _LiveNoteState extends State<LiveNote> {
             },
             child: const Text('Swap exercise'),
           ),
+        if (active case final Json current)
+          StreamBuilder(
+            stream: historyStream,
+            builder: (context, snapshot) => PlanPanel(
+              key: ValueKey(current['id']),
+              item: current,
+              gym: equipment,
+              store: widget.store,
+              records: [
+                for (final d in snapshot.data?.docs ?? [])
+                  {...d.data(), 'id': d.id},
+              ],
+              onChange: updateItem,
+            ),
+          ),
+        if (ready)
+          RestTimer(
+            key: ValueKey(sessionId),
+            owner: widget.store.owner.id,
+            session: sessionId,
+            onStart: startRest,
+          ),
         if (problem != null) Text(problem!),
         if (!ready) const LinearProgressIndicator(),
         TextField(
@@ -404,13 +450,6 @@ class _LiveNoteState extends State<LiveNote> {
             border: OutlineInputBorder(),
           ),
         ),
-        if (ready)
-          RestTimer(
-            key: ValueKey(sessionId),
-            owner: widget.store.owner.id,
-            session: sessionId,
-            onStart: () => change(note.text),
-          ),
         for (final observation in observations)
           Text(observationText(observation)),
         TextButton(
