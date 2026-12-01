@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'journal_store.dart';
 import 'interpretation.dart';
 import 'review.dart';
+import 'model.dart';
 import 'rest_timer.dart';
 import 'training_context.dart';
 
@@ -26,6 +27,58 @@ class _LiveNoteState extends State<LiveNote> {
   List<Fields> observations = [];
   Map<String, Json> annotations = {};
   Json rules = defaultRules;
+  List<Json> equipment = [];
+  Timer? debounce;
+  final inFlight = <String>{};
+
+  void schedulePreview() {
+    debounce?.cancel();
+    debounce = Timer(const Duration(milliseconds: 800), () async {
+      for (final line in [...lines]) {
+        if (!mounted) return;
+        if (annotations[line['id']]?['state'] == 'pending') await preview(line);
+      }
+    });
+  }
+
+  Future<void> preview(Json line) async {
+    final id = line['id'] as String;
+    final entry = annotations[id];
+    if (entry == null) return;
+    final session = sessionId;
+    final key = '$session/$id/${line['revision']}';
+    if (!inFlight.add(key)) return;
+    Json result;
+    try {
+      result = await contextualize(line, entry, rules, equipment);
+    } catch (_) {
+      result = {...entry, 'state': 'retry'};
+    } finally {
+      inFlight.remove(key);
+    }
+    if (!mounted) return;
+    if (sessionId != session) {
+      if (result['state'] == 'suggested') {
+        unawaited(
+          updateFinishedAnnotation(
+            widget.store.sessions.doc(session),
+            id,
+            entry,
+            result,
+          ).catchError(showProblem),
+        );
+      }
+      return;
+    }
+    if (!acceptsModel(annotations[id], entry)) return;
+    setState(() => annotations[id] = result);
+    unawaited(
+      widget.store.draft
+          .update({'annotations.$id': result})
+          .catchError(showProblem),
+    );
+  }
+
   late final StreamSubscription<DocumentSnapshot<Fields>> rulesSubscription;
   DocumentReference<Fields> get rulesRef =>
       widget.store.owner.collection('settings').doc('rules');
@@ -56,6 +109,9 @@ class _LiveNoteState extends State<LiveNote> {
               rules,
               readAnnotations(data['annotations']),
             );
+            if (annotations.values.any((v) => v['state'] == 'pending')) {
+              schedulePreview();
+            }
             final source = lines.map((line) => line['text']).join('\n');
             if (note.text != source) note.text = source;
           }
@@ -74,6 +130,7 @@ class _LiveNoteState extends State<LiveNote> {
 
   @override
   void dispose() {
+    debounce?.cancel();
     rulesSubscription.cancel();
     subscription.cancel();
     note.dispose();
@@ -129,7 +186,13 @@ class _LiveNoteState extends State<LiveNote> {
 
   void change(String source) {
     lines = reviseLines(lines, source, () => widget.store.sessions.doc().id);
-    annotations = annotateLines(lines, rules, annotations);
+    annotations = annotateLines(
+      lines,
+      rules,
+      annotations,
+      equipment: equipment,
+    );
+    schedulePreview();
     setState(() {
       editing = true;
       problem = null;
@@ -239,7 +302,7 @@ class _LiveNoteState extends State<LiveNote> {
           onPressed: ready ? addContext : null,
           child: const Text('Add training context'),
         ),
-        for (final entry in annotations.entries)
+        for (final entry in annotations.entries) ...[
           ListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(
@@ -251,6 +314,9 @@ class _LiveNoteState extends State<LiveNote> {
                 setSummary(entry.value['annotation']),
                 ...entry.value['annotation']['review'],
                 entry.value['annotation']['comment'],
+                previewText(entry.value['annotation']),
+                if (entry.value['state'] == 'pending') 'Interpretation pending',
+                if (entry.value['state'] == 'reviewed') 'Reviewed',
               ].whereType<String>().where((s) => s.isNotEmpty).join('\n'),
             ),
             trailing: IconButton(
@@ -259,6 +325,13 @@ class _LiveNoteState extends State<LiveNote> {
               onPressed: () => correct(entry.key),
             ),
           ),
+          if (entry.value['state'] == 'retry')
+            TextButton(
+              onPressed: () =>
+                  preview(lines.firstWhere((l) => l['id'] == entry.key)),
+              child: const Text('Retry interpretation'),
+            ),
+        ],
         TextButton(
           onPressed: configureRules,
           child: const Text('Personal shorthand'),

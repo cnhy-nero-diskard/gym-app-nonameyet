@@ -27,3 +27,19 @@ firebase emulators:exec --project demo-fitness-journal --only auth,firestore 'no
 ```
 
 The check creates two disposable emulator accounts, reopens their saved notes after signing in again, and checks the rules in both directions.
+
+## Model-assisted review
+
+Run the Node backend behind HTTPS with a Firebase project ID in `GCLOUD_PROJECT` and an Ollama server reachable at `OLLAMA_URL` (default `http://127.0.0.1:11434`). Set `MODEL_ENDPOINT` as a Dart define for the Android client. The service verifies the signed-in user's Firebase ID token before sending the note and its context to the model.
+
+For local development, run `ollama pull qwen2.5:1.5b`, start Ollama, then run the following with the Firebase emulators running.
+
+```sh
+cd backend
+npm ci
+GCLOUD_PROJECT=demo-fitness-journal FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 npm start
+```
+
+The debug emulator client uses host port 8787. Run `node backend/benchmark.mjs` from the repository root to measure the three synthetic example notes.
+
+On the development Mac, the first representative note took 2.00 s and the next two took 0.49 s and 0.44 s. All three exercise names matched after case normalization. One of three contextual reviews needed a correction. The model placed “no lingering aches” in the during-exercise observation. The source note and local numeric sets stayed available. This run used 310 input and 129 output tokens with a local model and incurred $0 in provider usage charges.
