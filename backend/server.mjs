@@ -10,6 +10,7 @@ const shape = properties => ({
   type: 'object', additionalProperties: false, properties, required: Object.keys(properties),
 });
 const interpretation = shape({exercise: textField, effort: textField, during: textField, after: textField});
+const substitution = shape({id: textField, reason: textField});
 const smallString = value => typeof value === 'string' && value.length <= 160;
 
 async function requestBody(req) {
@@ -42,7 +43,7 @@ const server = createServer(async (req, res) => {
     res.writeHead(status, {'content-type': 'application/json', 'cache-control': 'no-store'});
     res.end(JSON.stringify(data));
   };
-  if (req.method !== 'POST' || req.url !== '/interpret') return send(404, {});
+  if (req.method !== 'POST' || !['/interpret','/substitute'].includes(req.url)) return send(404, {});
   try {
     const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
     if (!token) return send(401, {});
@@ -55,6 +56,17 @@ const server = createServer(async (req, res) => {
   if (active >= 6) return send(429, {error:'Please retry shortly'});
   active++;
   try {
+    if (req.url === '/substitute') {
+      if (!Array.isArray(data.available) || data.available.length > 100 ||
+          !data.available.every(item => item && ['id','exercise','station','movement'].every(k => smallString(item[k])))) {
+        return send(400, {error:'Invalid equipment list'});
+      }
+      const result = await infer(substitution,
+        'Choose one listed exercise ID with the same movement or muscle group as the request. If none fit return an empty id. Give a brief reason.',
+        {movement:data.text,available:data.available});
+      const candidate = data.available.find(item => item.id === result.value.id);
+      return send(200, {revision:data.revision, candidate: candidate?.id ?? null, reason:result.value.reason, usage:result.usage});
+    }
     const result = await infer(interpretation,
       'Extract the exercise name (using supplied aliases), and short verbatim phrases about effort, during-exercise symptoms and after-exercise recovery. Each missing field must be an empty string. Never invent a symptom or an observation. A failed attempt is not a completed set.',
       {note:data.text,rules:data.rules,equipment:data.equipment});

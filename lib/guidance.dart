@@ -91,3 +91,44 @@ void attachChosenSetup(Map<String, Json> annotations, Json? item) {
     }
   }
 }
+
+List<Json> swapOptions(Json item, List<Json> gym, List<String> busy) {
+  final options = <Json>[];
+  for (final s in gym) {
+    if (busy.contains(s['name']) || same(s['name'], item['station'])) continue;
+    for (final move in s['moves']) {
+      if (normalized(item['movement']).isNotEmpty &&
+          normalized(move['movement']).isNotEmpty &&
+          !same(item['movement'], move['movement'])) {
+        continue;
+      }
+      options.add({
+        'id': '${s['id']}/${options.length}',
+        'exercise': move['exercise'],
+        'station': s['name'],
+        'movement': move['movement'],
+      });
+    }
+  }
+  return options;
+}
+
+Json? applySwap(
+  Json item,
+  String? selected,
+  List<Json> available,
+  List<String> busy,
+) {
+  final allowed = available
+      .where((s) => s['id'] == selected && !busy.contains(s['station']))
+      .firstOrNull;
+  if (allowed == null) return null;
+  return {
+    'id': item['id'],
+    'exercise': allowed['exercise'],
+    'station': allowed['station'],
+    'movement': allowed['movement'],
+    'attachment': '',
+    'replaces': item['exercise'],
+  };
+}

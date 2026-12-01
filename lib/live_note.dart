@@ -9,6 +9,7 @@ import 'review.dart';
 import 'model.dart';
 import 'guidance.dart';
 import 'routine.dart';
+import 'swap.dart';
 import 'rest_timer.dart';
 import 'training_context.dart';
 
@@ -370,6 +371,24 @@ class _LiveNoteState extends State<LiveNote> {
               child: Text("Next · ${next['exercise']}"),
             ),
         ],
+        if (active case final Json item)
+          TextButton(
+            onPressed: () async {
+              final result = await chooseSwap(context, item, equipment, busy, (
+                value,
+              ) {
+                busy = value;
+                savePlan();
+              });
+              if (result == null || !mounted) return;
+              items = [
+                for (final row in items)
+                  if (row['id'] == item['id']) result else row,
+              ];
+              savePlan();
+            },
+            child: const Text('Swap exercise'),
+          ),
         if (problem != null) Text(problem!),
         if (!ready) const LinearProgressIndicator(),
         TextField(
