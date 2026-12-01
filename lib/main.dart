@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'account.dart';
 import 'history.dart';
+import 'gym.dart';
 import 'import_notes.dart';
 import 'rest_timer.dart';
 import 'journal_store.dart';
@@ -81,6 +82,14 @@ class _JournalHomeState extends State<JournalHome> {
       appBar: AppBar(
         title: Text(page == 0 ? 'Today' : 'History'),
         actions: [
+          IconButton(
+            tooltip: 'Gym equipment',
+            icon: const Icon(Icons.fitness_center),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => GymProfile(store: store)),
+            ),
+          ),
           if (page == 1)
             IconButton(
               tooltip: 'Import workout notes',

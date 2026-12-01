@@ -7,6 +7,8 @@ import 'journal_store.dart';
 import 'interpretation.dart';
 import 'review.dart';
 import 'model.dart';
+import 'guidance.dart';
+import 'routine.dart';
 import 'rest_timer.dart';
 import 'training_context.dart';
 
@@ -28,6 +30,35 @@ class _LiveNoteState extends State<LiveNote> {
   Map<String, Json> annotations = {};
   Json rules = defaultRules;
   List<Json> equipment = [];
+  List<Json> items = [];
+  String? activeId;
+  List<String> busy = [];
+  Json? get active => items.where((i) => i['id'] == activeId).firstOrNull;
+  late final StreamSubscription<DocumentSnapshot<Fields>> gymSubscription;
+  void savePlan() {
+    editing = true;
+    setState(() {});
+    unawaited(
+      widget.store.draft
+          .set(draft, SetOptions(merge: true))
+          .catchError(showProblem),
+    );
+  }
+
+  Future<void> chooseRoutine() async {
+    final chosen = await Navigator.push<List<Json>>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => RoutineEditor(store: widget.store, gym: equipment),
+      ),
+    );
+    if (!mounted || chosen == null || chosen.isEmpty) return;
+    items = chosen;
+    activeId = chosen.first['id'];
+    busy = [];
+    savePlan();
+  }
+
   Timer? debounce;
   final inFlight = <String>{};
 
@@ -91,6 +122,17 @@ class _LiveNoteState extends State<LiveNote> {
   void initState() {
     super.initState();
     sessionId = widget.store.sessions.doc().id;
+    gymSubscription = widget.store.owner
+        .collection('settings')
+        .doc('gym')
+        .snapshots()
+        .listen((s) {
+          if (mounted) {
+            setState(
+              () => equipment = List<Json>.from(s.data()?['stations'] ?? []),
+            );
+          }
+        }, onError: showProblem);
     rulesSubscription = rulesRef.snapshots().listen((s) {
       if (mounted) setState(() => rules = {...defaultRules, ...?s.data()});
     }, onError: showProblem);
@@ -101,6 +143,9 @@ class _LiveNoteState extends State<LiveNote> {
           final data = doc.data();
           if (!editing && data != null) {
             sessionId = data['id'];
+            items = List<Json>.from(data['items'] ?? []);
+            activeId = data['activeId'];
+            busy = List<String>.from(data['busy'] ?? []);
             started = (data['started'] as Timestamp).toDate();
             lines = List<Fields>.from(data['lines']);
             observations = List<Fields>.from(data['observations'] ?? []);
@@ -131,6 +176,7 @@ class _LiveNoteState extends State<LiveNote> {
   @override
   void dispose() {
     debounce?.cancel();
+    gymSubscription.cancel();
     rulesSubscription.cancel();
     subscription.cancel();
     note.dispose();
@@ -139,6 +185,9 @@ class _LiveNoteState extends State<LiveNote> {
 
   Fields get draft => {
     'id': sessionId,
+    'items': items,
+    'activeId': activeId,
+    'busy': busy,
     'started': Timestamp.fromDate(started),
     'lines': lines,
     'observations': observations,
@@ -186,11 +235,18 @@ class _LiveNoteState extends State<LiveNote> {
 
   void change(String source) {
     lines = reviseLines(lines, source, () => widget.store.sessions.doc().id);
+    final old = annotations;
     annotations = annotateLines(
       lines,
       rules,
       annotations,
       equipment: equipment,
+    );
+    attachChosenSetup(
+      Map.fromEntries(
+        annotations.entries.where((e) => !identical(old[e.key], e.value)),
+      ),
+      active,
     );
     schedulePreview();
     setState(() {
@@ -262,6 +318,9 @@ class _LiveNoteState extends State<LiveNote> {
       lines = [];
       observations = [];
       annotations = {};
+      items = [];
+      activeId = null;
+      busy = [];
       started = DateTime.now();
       sessionId = widget.store.sessions.doc().id;
     });
@@ -274,6 +333,43 @@ class _LiveNoteState extends State<LiveNote> {
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
+        if (ready)
+          TextButton.icon(
+            onPressed: chooseRoutine,
+            icon: const Icon(Icons.list_alt),
+            label: Text(items.isEmpty ? 'Choose routine' : 'Change routine'),
+          ),
+        if (items.isNotEmpty) ...[
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final item in items)
+                ChoiceChip(
+                  label: Text(
+                    "${remainingItems(items, annotations).contains(item) ? '' : '✓ '}${item['exercise']}",
+                  ),
+                  selected: item['id'] == activeId,
+                  onSelected: (_) {
+                    activeId = item['id'];
+                    savePlan();
+                  },
+                ),
+            ],
+          ),
+          if (suggestNext(
+                remainingItems(items, annotations),
+                active?['station'] ?? '',
+                busy,
+              )
+              case final Json next)
+            TextButton(
+              onPressed: () {
+                activeId = next['id'];
+                savePlan();
+              },
+              child: Text("Next · ${next['exercise']}"),
+            ),
+        ],
         if (problem != null) Text(problem!),
         if (!ready) const LinearProgressIndicator(),
         TextField(
