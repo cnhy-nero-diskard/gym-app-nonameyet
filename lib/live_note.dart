@@ -4,6 +4,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'journal_store.dart';
+import 'rest_timer.dart';
+import 'training_context.dart';
 
 class LiveNote extends StatefulWidget {
   const LiveNote({super.key, required this.store});
@@ -19,6 +21,7 @@ class _LiveNoteState extends State<LiveNote> {
   late String sessionId;
   DateTime started = DateTime.now();
   List<Fields> lines = [];
+  List<Fields> observations = [];
   bool ready = false;
   bool editing = false;
   bool pending = false;
@@ -37,6 +40,7 @@ class _LiveNoteState extends State<LiveNote> {
             sessionId = data['id'];
             started = (data['started'] as Timestamp).toDate();
             lines = List<Fields>.from(data['lines']);
+            observations = List<Fields>.from(data['observations'] ?? []);
             final source = lines.map((line) => line['text']).join('\n');
             if (note.text != source) note.text = source;
           }
@@ -64,6 +68,7 @@ class _LiveNoteState extends State<LiveNote> {
     'id': sessionId,
     'started': Timestamp.fromDate(started),
     'lines': lines,
+    'observations': observations,
   };
 
   void change(String source) {
@@ -79,11 +84,30 @@ class _LiveNoteState extends State<LiveNote> {
     );
   }
 
+  Future<void> addContext() async {
+    final item = await showDialog<Fields>(
+      context: context,
+      builder: (_) => ObservationForm(lines: lines),
+    );
+    if (!mounted || item == null) return;
+    observations = [...observations, item];
+    change(note.text);
+  }
+
   void finish() {
+    final activities = manualActivities(note.text);
+    final standalone =
+        activities.length == 1 &&
+        lines.where((l) => l['text'].toString().trim().isNotEmpty).length == 1;
+    unawaited(
+      RestTimer.clear(widget.store.owner.id, sessionId).catchError(showProblem),
+    );
     final batch = FirebaseFirestore.instance.batch();
     batch.set(widget.store.sessions.doc(sessionId), {
       ...draft,
-      'source': 'Workout note',
+      'source': standalone ? 'Manual activity' : 'Workout note',
+      'kind': standalone ? 'activity' : 'workout',
+      'activities': activities,
       'date': Timestamp.now(),
       'original': note.text,
     });
@@ -92,6 +116,7 @@ class _LiveNoteState extends State<LiveNote> {
     final previousId = sessionId;
     final previousStart = started;
     final previousLines = lines;
+    final previousObservations = observations;
     unawaited(
       batch.commit().catchError((Object e) {
         if (!mounted) return;
@@ -100,6 +125,7 @@ class _LiveNoteState extends State<LiveNote> {
           sessionId = previousId;
           started = previousStart;
           lines = previousLines;
+          observations = previousObservations;
         }
         showProblem(e);
       }),
@@ -108,6 +134,7 @@ class _LiveNoteState extends State<LiveNote> {
       editing = true;
       note.clear();
       lines = [];
+      observations = [];
       started = DateTime.now();
       sessionId = widget.store.sessions.doc().id;
     });
@@ -134,6 +161,19 @@ class _LiveNoteState extends State<LiveNote> {
             alignLabelWithHint: true,
             border: OutlineInputBorder(),
           ),
+        ),
+        if (ready)
+          RestTimer(
+            key: ValueKey(sessionId),
+            owner: widget.store.owner.id,
+            session: sessionId,
+            onStart: () => change(note.text),
+          ),
+        for (final observation in observations)
+          Text(observationText(observation)),
+        TextButton(
+          onPressed: ready ? addContext : null,
+          child: const Text('Add training context'),
         ),
         if (pending) const Text('Saved on this device · waiting to sync'),
         FilledButton(

@@ -8,8 +8,8 @@
 ## 2. Live workout note
 
 - [x] 2.1 Implement a freeform draft with resume and Finish controls and durable line edits. Verify that a signed-in user can write one line for a finished exercise, finish offline, reopen the app, and sync later.
-- [ ] 2.2 Implement the configurable rest countdown and local completion alert. Verify the deadline across lock and resume, including a device where alert access is unavailable.
-- [ ] 2.3 Add manual cardio and sport entries, optional effort and before/after heart rate, and workout and recovery notes. Verify an elliptical warm-up, standalone pickleball, and a next-day soreness entry linked to its session.
+- [x] 2.2 Implement the configurable rest countdown and local completion alert. Verify the deadline across lock and resume, including a device where alert access is unavailable.
+- [x] 2.3 Add manual cardio and sport entries, optional effort and before/after heart rate, and workout and recovery notes. Verify an elliptical warm-up, standalone pickleball, and a next-day soreness entry linked to its session.
 
 ## 3. Interpretation and historical notes
 

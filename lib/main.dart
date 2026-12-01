@@ -2,6 +2,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'account.dart';
+import 'history.dart';
+import 'rest_timer.dart';
 import 'journal_store.dart';
 import 'live_note.dart';
 
@@ -82,6 +84,7 @@ class _JournalHomeState extends State<JournalHome> {
             tooltip: 'Sign out',
             icon: const Icon(Icons.logout),
             onPressed: () async {
+              await RestTimer.clear(widget.uid, '');
               await FirebaseAuth.instance.signOut();
             },
           ),
@@ -92,36 +95,7 @@ class _JournalHomeState extends State<JournalHome> {
           index: page,
           children: [
             LiveNote(store: store),
-            StreamBuilder(
-              stream: store.sessions.snapshots(includeMetadataChanges: true),
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return const Center(
-                    child: Text('Unable to load workout history.'),
-                  );
-                }
-                if (!snapshot.hasData) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                final sessions = snapshot.requireData.docs;
-                if (sessions.isEmpty) {
-                  return const Center(child: Text('No finished workouts yet.'));
-                }
-                return ListView(
-                  children: [
-                    for (final session in sessions)
-                      ListTile(
-                        title: Text(session.data()['original'] as String),
-                        subtitle: Text(
-                          session.metadata.hasPendingWrites
-                              ? 'Workout note · waiting to sync'
-                              : 'Workout note',
-                        ),
-                      ),
-                  ],
-                );
-              },
-            ),
+            History(store: store),
           ],
         ),
       ),
