@@ -3,11 +3,11 @@
 ## 1. Android and Firebase foundation
 
 - [x] 1.1 Scaffold the Flutter Android app with Today and History entry points. Verify that it launches on an Android emulator.
-- [ ] 1.2 Add Firebase Authentication, owner-scoped Firestore records, and access rules. Verify that two test accounts can each save and reopen their own records and that cross-account access is denied.
+- [x] 1.2 Add Firebase Authentication, owner-scoped Firestore records, and access rules. Verify that two test accounts can each save and reopen their own records and that cross-account access is denied.
 
 ## 2. Live workout note
 
-- [ ] 2.1 Implement a freeform draft with resume and Finish controls and durable line edits. Verify that a signed-in user can write one line for a finished exercise, finish offline, reopen the app, and sync later.
+- [x] 2.1 Implement a freeform draft with resume and Finish controls and durable line edits. Verify that a signed-in user can write one line for a finished exercise, finish offline, reopen the app, and sync later.
 - [ ] 2.2 Implement the configurable rest countdown and local completion alert. Verify the deadline across lock and resume, including a device where alert access is unavailable.
 - [ ] 2.3 Add manual cardio and sport entries, optional effort and before/after heart rate, and workout and recovery notes. Verify an elliptical warm-up, standalone pickleball, and a next-day soreness entry linked to its session.
 

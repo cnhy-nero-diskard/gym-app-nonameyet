@@ -1,18 +1,36 @@
-import 'package:fitness_journal/main.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:fitness_journal/account.dart';
+import 'package:fitness_journal/journal_store.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
-  testWidgets('opens on the note and keeps it when visiting history', (
-    tester,
-  ) async {
-    await tester.pumpWidget(const WorkoutJournal());
-    await tester.enterText(find.byType(TextField), 'Row 12kg 10rps');
-    await tester.tap(find.byIcon(Icons.history));
+  testWidgets('switches between returning and new accounts', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: SignIn()));
+    await tester.tap(find.text('Create an account'));
     await tester.pumpAndSettle();
-    expect(find.text('No finished workouts yet.'), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.edit_note));
+    expect(find.text('Use existing account'), findsOneWidget);
+    await tester.tap(find.text('Use existing account'));
     await tester.pumpAndSettle();
-    expect(find.text('Row 12kg 10rps'), findsOneWidget);
+    expect(find.text('Create an account'), findsOneWidget);
   });
+
+  test(
+    'editing and inserting preserve unrelated line identities and revisions',
+    () {
+      int next = 0;
+      String newId() => 'line${next++}';
+      final initial = reviseLines([], 'Curl\nRow\nPress', newId);
+      final edited = reviseLines(initial, 'Curl\nRow 10kg\nPress', newId);
+      expect(edited[1]['id'], initial[1]['id']);
+      expect(edited[1]['revision'], 2);
+      final inserted = reviseLines(
+        edited,
+        'Curl\nWarm-up\nRow 10kg\nPress',
+        newId,
+      );
+      expect(inserted[2], edited[1]);
+      expect(inserted.last, initial.last);
+      expect(inserted[1]['id'], isNot(initial[1]['id']));
+    },
+  );
 }
