@@ -13,7 +13,7 @@
 
 ## 3. Interpretation and historical notes
 
-- [ ] 3.1 Implement the typed annotation and personal rules, including defaults, aliases, and session-scoped equipment. Verify per-set sequences, a single repeated value, switched token order, missing fields, and the first-session-only Tower A note against fixtures.
+- [x] 3.1 Implement the typed annotation and personal rules, including defaults, aliases, and session-scoped equipment. Verify per-set sequences, a single repeated value, switched token order, missing fields, and the first-session-only Tower A note against fixtures.
 - [ ] 3.2 Add the authenticated model endpoint and live preview with correction and retry. Check turnaround, review accuracy, and cost on representative notes, and verify that edits and corrections survive a late response.
 - [ ] 3.3 Implement historical paste, session and row review, and approval with source retention. Verify that an undated session remains usable and that retrying an approved batch saves each session once.
 

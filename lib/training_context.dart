@@ -2,33 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'journal_store.dart';
 
-List<Fields> manualActivities(String text) {
-  final matches = <Fields>[];
-  final activities = RegExp(
-    r'\b(elliptical|treadmill|pickleball|running|walking|cycling|rowing|swimming|basketball|tennis)\b',
-    caseSensitive: false,
-  );
-  final minutes = RegExp(
-    r'(\d+(?:\.\d+)?)\s*(?:minutes?|mins?)\b',
-    caseSensitive: false,
-  );
-  for (final part in text.split(
-    RegExp(r'\n|\s+and\s+|[;,]', caseSensitive: false),
-  )) {
-    final activity = activities.firstMatch(part);
-    final time = minutes.firstMatch(part);
-    if (activity == null && time == null) continue;
-    final label = activity?[0] ?? part.replaceFirst(minutes, '').trim();
-    if (label.isEmpty) continue;
-    matches.add({
-      'label': label,
-      'minutes': time == null ? null : num.parse(time[1]!),
-      'original': part.trim(),
-    });
-  }
-  return matches;
-}
-
 class ObservationForm extends StatefulWidget {
   const ObservationForm({super.key, required this.lines});
   final List<Fields> lines;
