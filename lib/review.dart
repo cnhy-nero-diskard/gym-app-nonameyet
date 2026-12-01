@@ -122,6 +122,8 @@ Future<Json?> correctAnnotation(BuildContext context, Json original) {
       station = original['station']['value'] as String? ?? '',
       handle = original['attachment']['value'] as String? ?? '';
   var saveAlias = false;
+  final reported = Map<String, dynamic>.from(original['context'] ?? {});
+  var comment = original['comment'] as String? ?? '';
   var values = (original['sets'] as List)
       .map(
         (s) =>
@@ -167,6 +169,24 @@ Future<Json?> correctAnnotation(BuildContext context, Json original) {
               ),
               onChanged: (v) => values = v,
             ),
+            TextFormField(
+              initialValue: comment,
+              maxLines: null,
+              decoration: const InputDecoration(labelText: 'Comment'),
+              onChanged: (v) => comment = v,
+            ),
+            for (final field in ['effort', 'during', 'after'])
+              TextFormField(
+                initialValue: reported[field] ?? '',
+                decoration: InputDecoration(
+                  labelText: {
+                    'effort': 'Effort',
+                    'during': 'During exercise',
+                    'after': 'After exercise',
+                  }[field],
+                ),
+                onChanged: (v) => reported[field] = v.trim(),
+              ),
             CheckboxListTile(
               value: saveAlias,
               onChanged: (v) => update(() => saveAlias = v!),
@@ -208,6 +228,8 @@ Future<Json?> correctAnnotation(BuildContext context, Json original) {
                 'attachment': reviewed(handle.isEmpty ? null : handle),
                 'sets': sets,
                 'setCount': reviewed(sets.length),
+                'context': reported,
+                'comment': comment,
                 'review': <String>[],
               };
               Navigator.pop(c, <String, dynamic>{

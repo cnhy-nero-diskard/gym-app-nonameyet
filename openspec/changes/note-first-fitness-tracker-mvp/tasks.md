@@ -39,5 +39,7 @@
 
 ## 7. End-to-end verification
 
-- [ ] 7.1 Run `flutter analyze` and build the Android debug APK. On a device, import older sets, choose an available exercise from a pasted routine, glance at a target during rest, log the finished exercise, and confirm that its actual sets and later recovery appear in history.
+- [x] 7.1 Run `flutter analyze` and build the Android debug APK. On a device, import older sets, choose an available exercise from a pasted routine, glance at a target during rest, log the finished exercise, and confirm that its actual sets and later recovery appear in history.
+  - Verified on an API 37 emulator with Firebase Auth, Firestore and a local model. Actual sets and linked recovery were checked through History.
 - [ ] 7.2 Verify the Huawei Health to Health Sync to Health Connect route on an Android phone with a real pickleball session and a cardio session. Record how time, duration, activity labels, and heart-rate details arrive, and verify the generic-label correction when applicable.
+  - Real Huawei Health and Health Sync verification is deferred by request. Health Connect integration was tested separately on synthetic records.

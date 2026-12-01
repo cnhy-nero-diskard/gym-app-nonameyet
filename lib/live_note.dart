@@ -86,6 +86,46 @@ class _LiveNoteState extends State<LiveNote> {
 
   Timer? debounce;
   final inFlight = <String>{};
+  final processingSessions = <String>{};
+  late final StreamSubscription<QuerySnapshot<Fields>> pendingSubscription;
+
+  Future<void> finishPreviews(QueryDocumentSnapshot<Fields> doc) async {
+    if (!processingSessions.add(doc.id)) return;
+    final data = doc.data();
+    final entries = readAnnotations(data['annotations']);
+    try {
+      for (final line in List<Fields>.from(data['lines'] ?? [])) {
+        final entry = entries[line['id']];
+        if (!mounted) return;
+        if (entry == null || !['pending', 'retry'].contains(entry['state'])) {
+          continue;
+        }
+        Json result;
+        try {
+          result = await contextualize(
+            line,
+            entry,
+            Map<String, dynamic>.from(data['interpretationRules'] ?? rules),
+            equipment,
+          );
+        } catch (_) {
+          result = {...entry, 'state': 'retry'};
+        }
+        if (!mounted) return;
+        await updateFinishedAnnotation(
+          doc.reference,
+          line['id'],
+          entry,
+          result,
+        );
+      }
+      if (mounted) await doc.reference.update({'awaitingModel': false});
+    } catch (e) {
+      if (mounted) showProblem(e);
+    } finally {
+      processingSessions.remove(doc.id);
+    }
+  }
 
   void schedulePreview() {
     debounce?.cancel();
@@ -113,19 +153,7 @@ class _LiveNoteState extends State<LiveNote> {
       inFlight.remove(key);
     }
     if (!mounted) return;
-    if (sessionId != session) {
-      if (result['state'] == 'suggested') {
-        unawaited(
-          updateFinishedAnnotation(
-            widget.store.sessions.doc(session),
-            id,
-            entry,
-            result,
-          ).catchError(showProblem),
-        );
-      }
-      return;
-    }
+    if (sessionId != session) return;
     if (!acceptsModel(annotations[id], entry)) return;
     setState(() => annotations[id] = result);
     unawaited(
@@ -147,6 +175,15 @@ class _LiveNoteState extends State<LiveNote> {
   void initState() {
     super.initState();
     sessionId = widget.store.sessions.doc().id;
+    pendingSubscription = widget.store.sessions
+        .where('awaitingModel', isEqualTo: true)
+        .snapshots(includeMetadataChanges: true)
+        .listen((snapshot) {
+          if (snapshot.metadata.isFromCache || !mounted) return;
+          for (final doc in snapshot.docs) {
+            if (!doc.metadata.hasPendingWrites) unawaited(finishPreviews(doc));
+          }
+        }, onError: showProblem);
     gymSubscription = widget.store.owner
         .collection('settings')
         .doc('gym')
@@ -201,6 +238,7 @@ class _LiveNoteState extends State<LiveNote> {
   @override
   void dispose() {
     debounce?.cancel();
+    pendingSubscription.cancel();
     gymSubscription.cancel();
     rulesSubscription.cancel();
     subscription.cancel();
@@ -280,7 +318,10 @@ class _LiveNoteState extends State<LiveNote> {
     });
     unawaited(
       widget.store.draft
-          .set({...draft, 'annotations': annotations}, SetOptions(merge: true))
+          .set({
+            ...draft,
+            'annotations': annotations,
+          }, SetOptions(mergeFields: [...draft.keys, 'annotations']))
           .catchError(showProblem),
     );
   }
@@ -310,6 +351,10 @@ class _LiveNoteState extends State<LiveNote> {
     batch.set(widget.store.sessions.doc(sessionId), {
       ...draft,
       'annotations': annotations,
+      'awaitingModel': annotations.values.any(
+        (a) => ['pending', 'retry'].contains(a['state']),
+      ),
+      'interpretationRules': rules,
       'source': standalone ? 'Manual activity' : 'Workout note',
       'kind': standalone ? 'activity' : 'workout',
       'activities': activities,
@@ -323,6 +368,7 @@ class _LiveNoteState extends State<LiveNote> {
     final previousLines = lines;
     final previousObservations = observations;
     final previousAnnotations = annotations;
+    final previousItems = items, previousBusy = busy, previousActive = activeId;
     unawaited(
       batch.commit().catchError((Object e) {
         if (!mounted) return;
@@ -333,6 +379,9 @@ class _LiveNoteState extends State<LiveNote> {
           lines = previousLines;
           observations = previousObservations;
           annotations = previousAnnotations;
+          items = previousItems;
+          busy = previousBusy;
+          activeId = previousActive;
         }
         showProblem(e);
       }),

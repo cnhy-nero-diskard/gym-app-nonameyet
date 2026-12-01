@@ -1,0 +1,64 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:fitness_journal/account.dart';
+import 'package:fitness_journal/interpretation.dart';
+import 'package:fitness_journal/journal_store.dart';
+import 'package:fitness_journal/live_note.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets(
+    'resumes an offline finished interpretation when the journal reopens',
+    (t) async {
+      await connectFirebase();
+      final user = (await FirebaseAuth.instance.signInAnonymously()).user!;
+      final store = JournalStore(user.uid);
+      final session = store.sessions.doc();
+      final lines = <Json>[
+        {'id': 'line', 'revision': 1, 'text': 'Bench press 10kg 12rps (easy)'},
+      ];
+      final entries = annotateLines(lines, defaultRules, {});
+      await FirebaseFirestore.instance.disableNetwork();
+      final queued = session.set({
+        'id': session.id,
+        'original': lines.first['text'],
+        'lines': lines,
+        'date': Timestamp.now(),
+        'source': 'Workout note',
+        'annotations': entries,
+        'interpretationRules': defaultRules,
+        'awaitingModel': true,
+      });
+      try {
+        await t.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: LiveNote(store: store)),
+          ),
+        );
+        await t.pumpAndSettle();
+        final cached = await session.get(
+          const GetOptions(source: Source.cache),
+        );
+        expect(cached.data()!['awaitingModel'], true);
+      } finally {
+        await FirebaseFirestore.instance.enableNetwork();
+      }
+      await queued;
+      final finished = await session
+          .snapshots()
+          .firstWhere((d) => d.data()?['awaitingModel'] == false)
+          .timeout(const Duration(seconds: 80));
+      expect(finished.data()!['original'], lines.first['text']);
+      final reviewed = finished.data()!['annotations']['line'];
+      expect(reviewed['state'], 'suggested');
+      expect(reviewed['annotation']['sets'].length, 3);
+      expect(
+        reviewed['annotation']['context']['exercise'].toString().toLowerCase(),
+        'bench press',
+      );
+    },
+  );
+}
