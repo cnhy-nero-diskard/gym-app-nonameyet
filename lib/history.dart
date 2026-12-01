@@ -9,6 +9,7 @@ import 'interpretation.dart';
 import 'review.dart';
 import 'model.dart';
 import 'history_progress.dart';
+import 'health.dart';
 
 String dateLabel(dynamic timestamp) {
   if (timestamp is! Timestamp) return 'Undated';
@@ -110,6 +111,56 @@ class SessionDetail extends StatelessWidget {
   const SessionDetail({super.key, required this.store, required this.id});
   final JournalStore store;
   final String id;
+
+  Future<void> manageConnected(
+    BuildContext context,
+    Json data, {
+    bool remove = false,
+  }) async {
+    String label = data['label'] ?? '';
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(remove ? 'Remove connected workout?' : 'Activity label'),
+        content: remove
+            ? const Text('Future refreshes will skip this record.')
+            : TextFormField(
+                initialValue: label,
+                onChanged: (v) => label = v.trim(),
+              ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (remove || label.isNotEmpty) Navigator.pop(c, true);
+            },
+            child: Text(remove ? 'Remove' : 'Save'),
+          ),
+        ],
+      ),
+    );
+    if (accepted != true || !context.mounted) return;
+    try {
+      if (remove) {
+        await removeConnected(store, id);
+        if (context.mounted) Navigator.pop(context);
+      } else {
+        await store.sessions.doc(id).update({
+          'editedLabel': label,
+          'label': label,
+        });
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not update workout: $e')));
+      }
+    }
+  }
 
   Future<void> reviewLine(
     BuildContext context,
@@ -237,6 +288,52 @@ class SessionDetail extends StatelessWidget {
             padding: const EdgeInsets.all(20),
             children: [
               Text("${dateLabel(data['date'])} · ${data['source']}"),
+              if (data['kind'] == 'connected' && data['removed'] != true) ...[
+                Text(
+                  data['label'] ?? 'Workout',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                Text(
+                  "Source · ${data['origin']} · ${data['sourceTitle'] ?? data['activity']}",
+                ),
+                Text("Record ID · ${data['sourceId']}"),
+                Text(
+                  "${(data['date'] as Timestamp).toDate().toLocal()} – ${(data['end'] as Timestamp).toDate().toLocal()}",
+                ),
+                Text(
+                  "Duration · ${(data['durationSeconds'] / 60).toStringAsFixed(1)} min",
+                ),
+                if (data['heartSummary'] != null)
+                  ExpansionTile(
+                    title: Text(data['heartSummary']),
+                    subtitle: Text("${data['sampleCount']} heart-rate samples"),
+                    children: [
+                      StreamBuilder(
+                        stream: store.sessions
+                            .doc(id)
+                            .collection('pulse')
+                            .snapshots(),
+                        builder: (context, pulses) => Column(
+                          children: [
+                            for (final chunk in pulses.data?.docs ?? [])
+                              for (final v in chunk.data()['samples'])
+                                Text(
+                                  "${DateTime.fromMillisecondsSinceEpoch(v['at']).toLocal()} · ${v['bpm']} BPM",
+                                ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                TextButton(
+                  onPressed: () => manageConnected(context, data),
+                  child: const Text('Edit activity label'),
+                ),
+                TextButton(
+                  onPressed: () => manageConnected(context, data, remove: true),
+                  child: const Text('Remove connected workout'),
+                ),
+              ],
               SelectableText(data['original'] ?? ''),
               if (data['sourceOrder'] != null)
                 Text("Source session ${data['sourceOrder']}"),

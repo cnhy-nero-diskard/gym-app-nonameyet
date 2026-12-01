@@ -43,3 +43,13 @@ GCLOUD_PROJECT=demo-fitness-journal FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 n
 The debug emulator client uses host port 8787. Run `node backend/benchmark.mjs` from the repository root to measure the three synthetic example notes.
 
 On the development Mac, the first representative note took 2.00 s and the next two took 0.49 s and 0.44 s. All three exercise names matched after case normalization. One of three contextual reviews needed a correction. The model placed “no lingering aches” in the during-exercise observation. The source note and local numeric sets stayed available. This run used 310 input and 129 output tokens with a local model and incurred $0 in provider usage charges.
+
+## Device checks
+
+The Android integration tests use disposable accounts in the local Firebase emulators. For an Android emulator, run:
+
+```sh
+flutter test integration_test --dart-define=USE_FIREBASE_EMULATORS=true
+```
+
+The Health Connect fixture check also accepts `HEALTH_FIXTURE_ORIGIN` as a Dart define. On a dedicated device, supply the origin of a synthetic one-hour session and grant exercise read permission. With `CHECK_HEART=true`, grant optional heart-rate access and provide one associated 118 BPM sample. The unavailable-device check uses `EXPECT_UNAVAILABLE=true`.

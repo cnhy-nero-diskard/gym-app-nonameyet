@@ -34,8 +34,8 @@
 
 - [ ] 6.1 Verify the Arboleaf column mapping using a real export sample and implement CSV preview and save. Verify that an overlapping export adds only new valid readings and shows rows that need review.
   - CSV selection, column mapping, preview and deduplicated save are implemented. Real Arboleaf header verification is deferred by request.
-- [ ] 6.2 Implement Health Connect availability, opt-in, exercise reads, and separately permitted heart-rate reads. Verify completed workouts with activity-only permission and manual logging when the connection is unavailable.
-- [ ] 6.3 Add refresh, source identity, label corrections, and removal for connected workouts. Verify that repeated reads preserve one copy and respect edits, removal, and a disabled connection.
+- [x] 6.2 Implement Health Connect availability, opt-in, exercise reads, and separately permitted heart-rate reads. Verify completed workouts with activity-only permission and manual logging when the connection is unavailable.
+- [x] 6.3 Add refresh, source identity, label corrections, and removal for connected workouts. Verify that repeated reads preserve one copy and respect edits, removal, and a disabled connection.
 
 ## 7. End-to-end verification
 

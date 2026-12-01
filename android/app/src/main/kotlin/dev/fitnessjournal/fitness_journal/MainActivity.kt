@@ -1,13 +1,31 @@
 package dev.fitnessjournal.fitness_journal
 
-import io.flutter.embedding.android.FlutterActivity
+import android.os.Build
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterFragmentActivity() {
+    private var health: ConnectedHealth? = null
+
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
-        MethodChannel(engine.dartExecutor.binaryMessenger, "fitness_journal/rest")
-            .setMethodCallHandler(RestTimer(this))
+        val messenger = engine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, "fitness_journal/rest").setMethodCallHandler(RestTimer(this))
+        val channel = MethodChannel(messenger, "fitness_journal/health")
+        if (Build.VERSION.SDK_INT >= 28) {
+            health = ConnectedHealth(this)
+            channel.setMethodCallHandler(health)
+        } else {
+            channel.setMethodCallHandler { call, result ->
+                if (call.method == "status") result.success(mapOf("available" to false, "enabled" to false))
+                else result.error("unavailable", "Health Connect requires Android 9 or later", null)
+            }
+        }
+    }
+
+    override fun cleanUpFlutterEngine(engine: FlutterEngine) {
+        health?.close()
+        super.cleanUpFlutterEngine(engine)
     }
 }

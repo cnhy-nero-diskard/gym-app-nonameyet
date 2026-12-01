@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'account.dart';
 import 'history.dart';
+import 'health.dart';
 import 'gym.dart';
 import 'weights.dart';
 import 'import_notes.dart';
@@ -73,7 +74,26 @@ class JournalHome extends StatefulWidget {
   State<JournalHome> createState() => _JournalHomeState();
 }
 
-class _JournalHomeState extends State<JournalHome> {
+class _JournalHomeState extends State<JournalHome> with WidgetsBindingObserver {
+  late final connection = ConnectedWorkouts(store);
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    connection.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && page == 1) connection.refresh();
+  }
+
   late final store = JournalStore(widget.uid);
   int page = 0;
 
@@ -83,6 +103,20 @@ class _JournalHomeState extends State<JournalHome> {
       appBar: AppBar(
         title: Text(page == 0 ? 'Today' : 'History'),
         actions: [
+          if (page == 1)
+            IconButton(
+              tooltip: 'Connected workouts',
+              icon: const Icon(Icons.watch_outlined),
+              onPressed: () {
+                connection.status();
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => HealthSettings(connection: connection),
+                  ),
+                );
+              },
+            ),
           if (page == 1)
             IconButton(
               tooltip: 'Import weigh-ins',
@@ -132,7 +166,10 @@ class _JournalHomeState extends State<JournalHome> {
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: page,
-        onDestinationSelected: (index) => setState(() => page = index),
+        onDestinationSelected: (index) {
+          setState(() => page = index);
+          if (index == 1) connection.refresh();
+        },
         destinations: const [
           NavigationDestination(icon: Icon(Icons.edit_note), label: 'Today'),
           NavigationDestination(icon: Icon(Icons.history), label: 'History'),
