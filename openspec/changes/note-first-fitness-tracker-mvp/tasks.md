@@ -2,7 +2,7 @@
 
 ## 1. Android and Firebase foundation
 
-- [ ] 1.1 Scaffold the Flutter Android app with Today and History entry points. Verify that it launches on an Android emulator.
+- [x] 1.1 Scaffold the Flutter Android app with Today and History entry points. Verify that it launches on an Android emulator.
 - [ ] 1.2 Add Firebase Authentication, owner-scoped Firestore records, and access rules. Verify that two test accounts can each save and reopen their own records and that cross-account access is denied.
 
 ## 2. Live workout note
