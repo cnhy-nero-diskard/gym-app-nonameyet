@@ -42,5 +42,14 @@
 
 - [x] 7.1 Run `flutter analyze` and build the Android debug APK. On a device, import older sets, choose an available exercise from a pasted routine, glance at a target during rest, log the finished exercise, and confirm that its actual sets and later recovery appear in history.
   - Verified on an API 37 emulator with Firebase Auth, Firestore and a local model. Actual sets and linked recovery were checked through History.
-- [ ] 7.2 Verify the Huawei Health to Health Sync to Health Connect route on an Android phone with a real pickleball session and a cardio session. Record how time, duration, activity labels, and heart-rate details arrive, and verify the generic-label correction when applicable.
-  - Real Huawei Health and Health Sync verification is deferred by request. Health Connect integration was tested separately on synthetic records.
+- [x] 7.2 Verify the Huawei Health to Health Sync to Health Connect route on an Android phone with a real pickleball session and a cardio session. Record how time, duration, activity labels, and heart-rate details arrive, and verify the generic-label correction when applicable.
+  - Health Connect integration was first tested separately on synthetic records.
+  - Verified on 2026-12-13 on a physical phone (2406APNFAG) with the debug build against the local Firebase emulators. One refresh read 9 completed sessions from 2026-12-07 to 2026-12-11, all from `nl.appyhapps.healthsync` with no source title.
+  - Time and duration: start and end times arrive per session. The user confirmed both pickleball sessions match Huawei Health (2026-12-10, 1 h 8 m; 2026-12-11, 3 h 46 m).
+  - Labels: cardio and gym sessions arrive with specific types (Walking, Elliptical, Strength training). Pickleball arrives as the generic Workout type, because Health Connect has no pickleball type.
+  - Heart rate: every session carried associated samples, from 16 to 1,495, shown as a BPM range.
+  - Generic-label correction: both pickleball sessions were relabelled in History. A second refresh kept the edited labels and the original activity, and still held one copy of each of the 9 sessions.
+
+## Addendum
+
+- Follow-up idea from the 7.2 device check, outside this change: make labelling a connected workout quicker to reach than History, then the record, then Edit activity label. For example, prompt to label generic Workout imports right after a refresh.

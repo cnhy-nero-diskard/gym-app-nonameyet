@@ -46,9 +46,8 @@ Use Health Sync as the optional connection from Huawei Health to Android Health 
 
 - **Ambiguous historical entries.** Keep unknown weights, units, reps, or stations visible to the user. Use only comparable resolved sets for numeric progression.
 - **Model turnaround.** Measure preview time, correction rate, and cost on representative notes. Common numeric lines can render while contextual interpretation is pending.
-- **Phone and watch behavior.** Check the rest alert with the screen locked. Test a pickleball session and a cardio session through Huawei Health, Health Sync, and Health Connect to see which titles, durations, and heart-rate details arrive. Manual activity logging remains available on devices with limited access. [Health Connect availability](https://developer.android.com/health-and-fitness/health-connect/availability)
+- **Phone and watch behavior.** Check the rest alert with the screen locked. Test a pickleball session and a cardio session through Huawei Health, Health Sync, and Health Connect to see which titles, durations, and heart-rate details arrive. Manual activity logging remains available on devices with limited access. On the user's phone, Health Sync delivered specific types for cardio and gym sessions, the generic Workout type for pickleball, no source titles, and heart-rate samples for every session. [Health Connect availability](https://developer.android.com/health-and-fitness/health-connect/availability)
 
 ## Open Questions
 
-- Which workout labels and heart-rate details reach Health Connect from the user's Huawei setup?
 - Which model meets the preview needs on representative notes at acceptable cost?
