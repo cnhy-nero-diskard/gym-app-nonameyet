@@ -17,8 +17,8 @@
 
 - [x] 3.1 Align autoship and worktree instructions across .agents, .claude and .opencode, including the autoship README. Walk through clean main, an existing change branch, a protected destination and an unsafe upstream to verify only feature branches receive checkpoints.
 - [x] 3.2 Specify ready-for-review PR creation, reuse and recovery in each skill. Verify a retry avoids duplicate PRs, no mode enables auto-merge, and dry-run and no-push perform no remote writes.
-- [ ] 3.3 Add a short PR template and README branch instructions. Check that a contributor can identify the issue, describe changes, record tests and determine when manual merge is allowed.
-- [ ] 3.4 Configure weekly Dependabot updates and validate ecosystem directories against pub at /, npm at /backend, Gradle at /android and GitHub Actions at /.
+- [x] 3.3 Add a short PR template and README branch instructions. Check that a contributor can identify the issue, describe changes, record tests and determine when manual merge is allowed.
+- [x] 3.4 Configure weekly Dependabot updates and validate ecosystem directories against pub at /, npm at /backend, Gradle at /android and GitHub Actions at /.
 
 ## 4. Live integration and enforcement
 

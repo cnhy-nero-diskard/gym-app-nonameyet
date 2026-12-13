@@ -79,3 +79,11 @@ cd backend
 npm ci
 npm test
 ```
+
+## Contribute a change
+
+Start from updated main and create a short-lived branch with `git switch -c <change-name>`. Push with `git push -u origin <change-name>` and open a ready-for-review pull request into main. Link the issue, summarize the changes and report tests and gaps.
+
+Autoship creates the branch from clean, current main or reuses your existing change branch. It pushes checkpoints and opens or reuses the PR. If handoff fails, retry the PR lookup for the same branch and base. Use `--no-push` for local commits or `--dry-run` to skip commits too. Neither mode writes to GitHub.
+
+Merge manually when the branch is up to date with main and **Flutter**, **Firestore rules** and **Backend** all pass. No reviewer approval is required. Dependabot PRs follow the same checks.
