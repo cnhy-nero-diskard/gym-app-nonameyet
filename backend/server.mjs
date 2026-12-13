@@ -79,3 +79,4 @@ const server = createServer(async (req, res) => {
   } finally { active--; }
 });
 server.listen(Number(process.env.PORT || 8787), process.env.HOST || '127.0.0.1');
+if (process.send) server.once('listening', () => process.send(server.address().port));
