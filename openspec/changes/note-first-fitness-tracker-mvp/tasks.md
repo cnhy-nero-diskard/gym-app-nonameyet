@@ -32,8 +32,9 @@
 
 ## 6. External data imports
 
-- [ ] 6.1 Verify the Arboleaf column mapping using a real export sample and implement CSV preview and save. Verify that an overlapping export adds only new valid readings and shows rows that need review.
-  - CSV selection, column mapping, preview and deduplicated save are implemented. Real Arboleaf header verification is deferred by request.
+- [x] 6.1 Verify the Arboleaf column mapping using a real export sample and implement CSV preview and save. Verify that an overlapping export adds only new valid readings and shows rows that need review.
+  - CSV selection, column mapping, preview and deduplicated save are implemented.
+  - Verified on a real export from 2026-12-13: an XLSX workbook of 96 readings from 2026-10-11 to 2026-12-13 with `Measure Time` (`MM/DD/YYYY HH:MM:SS`) and `Weight(kg)`. Added XLSX reading, `Measure Time` mapping and month-first dates. All 96 rows parse with no problems, and a re-read with five readings unsaved offers those five as new and the other 91 as already included. Tests use a synthetic workbook with the same layout. Opening the workbook from the phone file picker and saving it to Firestore have not been run on a device.
 - [x] 6.2 Implement Health Connect availability, opt-in, exercise reads, and separately permitted heart-rate reads. Verify completed workouts with activity-only permission and manual logging when the connection is unavailable.
 - [x] 6.3 Add refresh, source identity, label corrections, and removal for connected workouts. Verify that repeated reads preserve one copy and respect edits, removal, and a disabled connection.
 

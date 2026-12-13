@@ -38,7 +38,7 @@ Pull the latest dated, resolved sets for the selected exercise and setup as the 
 
 ### Import activities and weigh-ins with source identity
 
-Parse the Arboleaf CSV on the phone and preview timestamps, values, and units using headers verified against a real export. Treat source rows with the same resolved timestamp, measurement, and unit as repeat readings. Keep the original values and show validation problems in the preview. [Arboleaf CSV export](https://www.arboleaf.com/apps/frequently-asked-questions)
+Parse the Arboleaf export on the phone and preview timestamps, values, and units using headers verified against a real export. The real export is an XLSX workbook with one sheet of text cells: `Measure Time` as `MM/DD/YYYY HH:MM:SS` in local time, `Weight(kg)` with the unit in the header, and about 50 further body composition and device columns. The app reads the first sheet of the workbook with a built-in reader and still accepts CSV. Year-last dates are read month first unless a value shows a day-first order, and the user can change the order in the preview. Treat source rows with the same resolved timestamp, measurement, and unit as repeat readings. Keep the original values and show validation problems in the preview. [Arboleaf CSV export](https://www.arboleaf.com/apps/frequently-asked-questions)
 
 Use Health Sync as the optional connection from Huawei Health to Android Health Connect. At enablement, explain that connected workouts will appear in the private Firebase-backed timeline. Read exercise sessions on demand and on returning to the timeline while enabled. Read heart-rate details with separate permission and attach them when they can be associated with the activity. Preserve time range, source title, and record ID, and allow a distinct user-facing label for generic activities. Upsert using the source record ID and its origin. Preserve edited labels across refreshes and retain the source identity of deliberately removed entries so repeated reads respect the removal. [Health Sync connections](https://healthsync.app/about/) · [Health Connect data types](https://developer.android.com/health-and-fitness/health-connect/data-types) · [Health Connect read access](https://developer.android.com/health-and-fitness/health-connect/read-data)
 
@@ -50,6 +50,5 @@ Use Health Sync as the optional connection from Huawei Health to Android Health 
 
 ## Open Questions
 
-- Which timestamp, weight, and unit columns appear in the user's Arboleaf export?
 - Which workout labels and heart-rate details reach Health Connect from the user's Huawei setup?
 - Which model meets the preview needs on representative notes at acceptable cost?

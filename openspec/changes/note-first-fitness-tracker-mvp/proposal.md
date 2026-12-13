@@ -10,7 +10,7 @@ Freeform workout notes are quick to write, but they make it tedious to find the 
 - Interpret the user's shorthand inline with editable rules. Preview and correct interpretations of past notes before importing them.
 - Use comparable training history to offer optional weight and rep targets per set. Suggest an unfinished exercise or a substitute based on the user's gym equipment.
 - Bring manually logged and imported activity, weigh-ins, effort, and recovery together in fitness history.
-- Import Arboleaf weigh-ins from CSV and read completed activities through Android Health Connect. Validate the Huawei Health to Health Sync route with real workout records.
+- Import Arboleaf weigh-ins from its XLSX or CSV export and read completed activities through Android Health Connect. Validate the Huawei Health to Health Sync route with real workout records.
 
 ## Capabilities
 
@@ -20,7 +20,7 @@ Freeform workout notes are quick to write, but they make it tedious to find the 
 - `workout-interpretation` covers shorthand rules, inline annotations, and reviewed historical note imports.
 - `training-guidance` covers flexible routines, equipment-aware next exercises and swaps, and optional progression targets.
 - `fitness-history` covers reviewing activity, comparable lifting results, body weight, and recovery.
-- `fitness-data-import` covers Arboleaf CSV and Health Connect activity imports.
+- `fitness-data-import` covers Arboleaf export and Health Connect activity imports.
 
 ### Modified Capabilities
 

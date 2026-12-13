@@ -6,19 +6,19 @@ Bring Arboleaf weigh-ins and completed watch activities into the user's fitness 
 
 ## ADDED Requirements
 
-### Requirement: Reviewed Arboleaf CSV import
+### Requirement: Reviewed Arboleaf export import
 
-The app SHALL accept an Arboleaf measurement CSV and preview the parsed date or time, body weight, and unit. The user SHALL be able to review duplicate, incomplete, or invalid rows and confirm the valid measurements to save.
+The app SHALL accept an Arboleaf measurement export, either the XLSX workbook the app produces or a CSV, and preview the parsed date or time, body weight, and unit. The user SHALL be able to review duplicate, incomplete, or invalid rows and confirm the valid measurements to save.
 
 #### Scenario: Review a partly valid export
 
-- **WHEN** a CSV has two valid weigh-ins, a row with a missing unit, and a row with an invalid measurement
+- **WHEN** an export has two valid weigh-ins, a row with a missing unit, and a row with an invalid measurement
 - **THEN** the preview shows the valid readings and indicates which rows need a correction
 - **AND** confirming the valid readings makes those readings available in body-weight history
 
 #### Scenario: Select an overlapping export again
 
-- **WHEN** a later CSV includes an earlier imported reading and a new reading
+- **WHEN** a later export includes an earlier imported reading and a new reading
 - **THEN** the preview identifies the earlier reading and the new one
 - **AND** saving the import adds one copy of the new reading
 
