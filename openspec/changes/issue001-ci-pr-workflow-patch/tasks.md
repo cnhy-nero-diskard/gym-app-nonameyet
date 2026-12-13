@@ -3,10 +3,10 @@
 ## 1. Required checks
 
 - [x] 1.1 Add a backend smoke test with bounded startup and cleanup. Run `npm ci` and `npm test` in backend and verify 404 for an unknown route and 401 for an unauthenticated interpretation request without live services.
-- [ ] 1.2 Create .github/workflows/ci.yml for PRs to main and pushes to main. Verify read-only contents permission, no persisted checkout credentials, no application secrets and no path exclusions.
-- [ ] 1.3 Add Flutter 3.50.1 stable with pub and Gradle caches. Document and run `flutter pub get`, `dart format --output=none --set-exit-if-changed .`, `flutter analyze`, `flutter test` and `flutter build apk --debug` from a clean checkout.
-- [ ] 1.4 Add the Firestore rules job with Node 22, JDK 21 and pinned firebase-tools. Confirm the README command `firebase emulators:exec --project demo-fitness-journal --only auth,firestore 'node tool/check_owner_rules.mjs'` passes.
-- [ ] 1.5 Add the Backend job and mirror the installation and test commands in README. Verify the job uses backend/package-lock.json and reports a nonzero test count.
+- [x] 1.2 Create .github/workflows/ci.yml for PRs to main and pushes to main. Verify read-only contents permission, no persisted checkout credentials, no application secrets and no path exclusions.
+- [x] 1.3 Add Flutter 3.50.1 stable with pub and Gradle caches. Document and run `flutter pub get`, `dart format --output=none --set-exit-if-changed .`, `flutter analyze`, `flutter test` and `flutter build apk --debug` from a clean checkout.
+- [x] 1.4 Add the Firestore rules job with Node 22, JDK 21 and pinned firebase-tools. Confirm the README command `firebase emulators:exec --project demo-fitness-journal --only auth,firestore 'node tool/check_owner_rules.mjs'` passes.
+- [x] 1.5 Add the Backend job and mirror the installation and test commands in README. Verify the job uses backend/package-lock.json and reports a nonzero test count.
 
 ## 2. Android coverage
 

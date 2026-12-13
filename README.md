@@ -53,3 +53,27 @@ flutter test integration_test --dart-define=USE_FIREBASE_EMULATORS=true
 ```
 
 The Health Connect fixture check also accepts `HEALTH_FIXTURE_ORIGIN` as a Dart define. On a dedicated device, supply the origin of a synthetic one-hour session and grant exercise read permission. With `CHECK_HEART=true`, grant optional heart-rate access and provide one associated 118 BPM sample. The unavailable-device check uses `EXPECT_UNAVAILABLE=true`.
+
+## Run the required checks
+
+CI runs on every pull request into main and every push to main. Start from a clean checkout with Flutter 3.50.1 stable, the Android SDK, JDK 21 and Node 22.
+
+**Flutter** runs from the repository root.
+
+```sh
+flutter pub get
+dart format --output=none --set-exit-if-changed .
+flutter analyze
+flutter test
+flutter build apk --debug
+```
+
+**Firestore rules** uses `npm install --global firebase-tools@15.34.2` and the command in [Check account isolation](#check-account-isolation).
+
+**Backend** starts a temporary loopback server and checks for a 404 on an unknown route and a 401 on an unauthenticated interpretation request. No model or Firebase credentials are needed.
+
+```sh
+cd backend
+npm ci
+npm test
+```
