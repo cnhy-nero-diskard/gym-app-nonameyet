@@ -1,7 +1,9 @@
 ---
 name: openspec-worktree-operator
-description: Create and manage isolated Git worktrees for autonomous OpenSpec implementation with autoship commit-and-push. Use when the user invokes this skill, starts a branch worktree, applies an OpenSpec proposal in an isolated worktree, asks for worktree status, a handoff prompt, draft PR creation, or cleanup of an OpenSpec implementation worktree.
+description: Create and manage isolated Git worktrees for autonomous OpenSpec implementation with autoship commit-and-push. Use when the agent should start a branch worktree, apply an OpenSpec proposal in an isolated worktree, inspect worktree status, prepare a handoff, hand off a ready PR, or clean up a completed OpenSpec worktree.
+allowed-tools: Bash(git:*), Bash(gh:*), Bash(openspec:*), Bash(powershell:*)
 license: MIT
+compatibility: Requires Git and openspec CLI; gh CLI optional.
 metadata:
   author: openspec
   version: "1.1"
@@ -13,14 +15,7 @@ metadata:
 This skill manages isolated Git worktrees for applying OpenSpec proposals. All implementation
 work is isolated to the worktree, protecting the original repository state.
 
-It embeds the `openspec-autoship` pipeline (`openspec-apply-change` + `auto-commit-agent`
-mechanics) scoped to the worktree: every coherent checkpoint is committed **and pushed**
-to `origin/<branch>` immediately, with no permission prompts. The only deliberate
-divergence from autoship is branch policy: autoship ships to whatever branch is checked
-out including `main`; this skill refuses to autoship to protected branches
-(`master`, `main`, `release/*`, `hotfix/*`, `prod/*`) because the whole point is
-isolated feature-branch work. To ship directly to `main`, invoke `$openspec-autoship`
-in the original repo instead.
+Run autoship inside the selected feature worktree only. In normal mode push each checkpoint and hand off one ready PR into main. Both local-only flags prohibit all remote writes throughout.
 
 ## Supported Commands
 
@@ -65,21 +60,24 @@ automatically after each task (no prompts). Do not switch branches in the
 original repo. Flags: [--dry-run] [--no-push] if requested.
 ```
 
-### 4. Draft PR Creation
-**Syntax:**
-- `pr branch <branch>`
-- `create pr branch <branch>`
-- `ready pr branch <branch>`
+### 4. PR handoff
 
-**Before creating:**
-1. Verify branch is NOT master/main
-2. Verify branch is pushed to `origin/<branch>` (expected already — autoship pushes per checkpoint; push now if `--no-push` / `--dry-run` was used)
-3. Inspect PR templates in `.github/`
-4. Summarize changes from commits and diff
-5. Include proposal name if known
-6. Include actual validation results only
-7. Create draft PR (unless user explicitly says ready-for-review)
-8. Report PR URL, title, base, head, draft status
+For `pr branch <branch>`, `create pr branch <branch>`, `ready pr branch <branch>`
+and normal completion, run the destination checks below in the selected worktree.
+
+Only in normal mode after the final successful push, verify the remote head
+matches local HEAD. Query open PRs in the origin repository by exact head
+repository, branch and base `main`. Stop on ambiguity or a failed lookup.
+Reuse a matching ready PR, mark a matching draft ready with `gh pr ready <number>`,
+or create one ready for review with `gh pr create --base main --head <branch>`
+only when none exists. Use the repository template, issue, change summary and
+actual validation results. Verify readiness and report the URL. Never merge a
+PR or enable auto-merge. A human merges after required checks pass.
+
+On failure report the pushed branch, hash and error. Retry only this handoff,
+starting with the lookup even after an uncertain creation result. With
+`--dry-run` or `--no-push`, perform no remote writes, including PR creation,
+edits or readiness changes. Report the local outcome instead.
 
 ### 5. Cleanup Worktree
 **Syntax:**
@@ -140,7 +138,7 @@ git fetch origin
 
 New local branch:
 ```bash
-git worktree add <worktree-path> -b <branch> <base>
+git worktree add --no-track -b <branch> <worktree-path> <base>
 ```
 Existing local branch (not checked out elsewhere):
 ```bash
@@ -148,7 +146,7 @@ git worktree add <worktree-path> <branch>
 ```
 Existing origin branch (when clearly intended):
 ```bash
-git worktree add <worktree-path> -b <branch> origin/<branch>
+git worktree add --track -b <branch> <worktree-path> origin/<branch>
 ```
 
 ## Provision Local Environment
@@ -171,15 +169,22 @@ Report provisioning status before applying changes.
 
 ## Autoship Autonomy Contract (inside the worktree)
 
-Once inside `<worktree-path>`, this skill removes manual oversight. Follow strictly:
+Proceed without repeated approval inside the selected worktree. Retain the
+requested branch and flags throughout. Dry-run skips commits and pushes.
+No-push permits local commits only.
 
-1. **Never pause to ask permission to commit.** If the safety gate passes, commit.
-2. **Never pause to ask permission to push.** If the safety gate passes, push to `origin/<branch>`.
-3. **Never pause to ask which branch to use.** Ship to the worktree branch `<branch>`. Protected branches were already refused at creation — do not switch branches mid-run.
-4. **Never pause to ask "should I push now?"** Push after every coherent checkpoint and once more at the end.
-5. The ONLY pause conditions are the hard blockers in [Pause Conditions](#pause-conditions). Everything else runs to completion.
+Before implementation, every commit and every push, verify the selected feature
+branch with `git branch --show-current`. Stop on detached HEAD, branch changes,
+protected destinations (including `main`, `master`, `release/*`, `hotfix/*` and
+`prod/*`), ambiguous ownership or unrelated commits. Verify the fetch and all
+push URLs of origin identify the intended repository. Check branch remote and
+merge configuration even if the tracking ref is missing. Accept only an unset
+upstream or `origin/<branch>` matching the local name. Stop on unsafe redirects,
+mirror configuration or mismatches. Never retarget an unsafe upstream.
 
-With `--dry-run`, skip `git commit` / `git push` and report intent. With `--no-push`, commit locally but skip pushes.
+Use `git push --no-follow-tags -u origin HEAD:refs/heads/<branch>` on first push
+and omit `-u` thereafter. Apply the same checks and explicit destination when
+delegating. Never push in either local-only mode.
 
 ## OpenSpec Apply Loop (inside the worktree)
 
@@ -193,7 +198,8 @@ All commands run with `git -C <worktree-path>` or with cwd set to `<worktree-pat
    - Repo root: `git -C <worktree-path> rev-parse --show-toplevel` (fail = hard blocker)
    - Branch: `git -C <worktree-path> branch --show-current` (must equal `<branch>`; detached HEAD or mismatch = hard blocker)
    - State: `git -C <worktree-path> status --short --branch` — note pre-existing dirty files unrelated to the proposal; never stage/commit/push them. If a pre-existing modification overlaps a task file, stage only task hunks via explicit paths, or treat as hard blocker for that task if inseparable.
-   - Upstream: no upstream yet → first push is `git push -u origin <branch>` (autonomous, do not ask); otherwise plain `git push`.
+   - Verify the worktree destination under the autonomy contract.
+
    - Secret scan before every commit (see below).
 6. For each pending task:
    - Announce which task is being worked on.
@@ -208,7 +214,7 @@ Guardrail: only mark `- [x]` when the task's behavior is fully implemented; neve
 
 ## Checkpoint Commit + Push (inside the worktree)
 
-After each completed task (or tightly-coupled task group), run this sequence. This replaces `auto-commit-agent`'s "ask when in doubt" with "proceed when the gate passes".
+After each completed task (or tightly-coupled task group), run this sequence. This replaces auto-commit "ask when in doubt" with "proceed when the gate passes".
 
 ### 1. Stage explicit paths only
 
@@ -251,18 +257,13 @@ Scope is optional: `feat(orchestrator): add reaction ingestion`.
 
 ### 4. Push immediately
 
-```bash
-git -C <worktree-path> push                      # upstream exists
-git -C <worktree-path> push -u origin <branch>   # no upstream yet
-```
-
-With `--no-push`, skip. With `--dry-run`, skip both commit and push and report intent.
+Use the explicit push under the autonomy contract inside the worktree in normal mode only.
 
 ### 5. Push rejection handling
 
 If push is rejected because the remote is ahead:
 
-1. Run `git -C <worktree-path> pull --no-rebase` (merge, never rebase — history must not be rewritten).
+1. Run `git -C <worktree-path> pull --no-rebase origin <branch>` (merge, never rebase — history must not be rewritten).
 2. If the merge auto-resolves cleanly: re-run affected checks, commit the merge, push again. Continue autonomously.
 3. If conflicts require judgment: hard blocker — report exactly which files conflict and stop. **Never** `git push --force` or `--force-with-lease`.
 
@@ -271,7 +272,8 @@ If push is rejected because the remote is ahead:
 After the last task (or when `instructions apply` reports `all_done`):
 
 1. Ensure the worktree contains no unstaged task work (unrelated pre-existing files may remain untouched).
-2. Final `git -C <worktree-path> push` (no-op if already pushed; skip with `--no-push` / `--dry-run`).
+2. In normal mode verify the final push and run section 4, PR handoff. Include the PR URL.
+
 3. Report:
 
 ```
@@ -289,12 +291,15 @@ After the last task (or when `instructions apply` reports `all_done`):
 ### Left Untouched (pre-existing)
 - <file>: <why>
 
-Next: `pr branch <branch>` for a draft PR, or archive with `$openspec-archive-change` when ready.
+Archive separately when ready.
+
 ```
 
 ## Pause Conditions (exhaustive)
 
 Pause ONLY for:
+
+- Failed safety, validation, branch, destination or PR handoff checks.
 
 - Proposal selection genuinely ambiguous (ask once, then continue).
 - Task unclear, implementation reveals a design issue, or a task needs work beyond the spec — same pause rules as `openspec-apply-change`.

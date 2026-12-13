@@ -1,18 +1,15 @@
 ---
 name: openspec-autoship
 description: >-
-  Autonomous end-to-end OpenSpec execution: implements every task in a change
-  using the openspec-apply-change workflow and commits AND pushes each coherent
-  checkpoint without manual oversight. Use when the user invokes
-  `$openspec-autoship`, asks to "apply and ship" or "implement and push" an
-  OpenSpec change, or wants hands-free execution on the current non-detached
-  branch, including main.
-allowed-tools: Bash(openspec:*), Bash(git:*), Bash(powershell:*)
+  Run an OpenSpec change end to end with safe commit and push checkpoints. Use when
+  the user invokes /openspec-autoship or requests OpenSpec implementation with commits
+  and pushes.
+allowed-tools: Bash(openspec:*), Bash(git:*), Bash(gh:*), Bash(powershell:*)
 license: MIT
 compatibility: Requires openspec CLI and Git.
 metadata:
   author: auto-commit-agent
-  version: "1.0"
+  version: "1.2"
 ---
 
 # OpenSpec Autoship
@@ -22,28 +19,17 @@ One-shot autonomous execution pipeline that combines two existing skills:
 - **`openspec-apply-change`** — the task-selection, instruction-reading, and implementation loop
 - **`auto-commit-agent`** — the safety gate, staging rules, and conventional commit discipline
 
-and extends both with a hard guarantee: every coherent checkpoint is committed
-**and pushed** immediately, with no permission prompts, so the entire change
-lands on the remote hands-free.
+## Autonomy contract
 
-## Autonomy Contract (read first)
-
-This skill exists to remove manual oversight. Follow these rules strictly:
-
-1. **Never pause to ask permission to commit.** If the safety gate passes, commit.
-2. **Never pause to ask permission to push.** If the safety gate passes, push.
-3. **Never pause to ask which branch to use.** Ship to whatever non-detached
-   branch is checked out, including `main` and other protected branches. The
-   user has explicitly opted in to direct pushes on the current branch.
-4. **Never pause to ask "should I push now?"** Push after every coherent
-   checkpoint and once more at the end.
-5. The ONLY pause conditions are the hard blockers listed in
-   [Pause Conditions](#pause-conditions). Everything else runs to completion.
+Normal invocation authorizes task-only checkpoint commits, pushes to the verified
+feature branch and a ready-for-review PR into main. Proceed without repeated
+approval. Respect platform controls. If a platform rejects an operation, stop
+and report it without rerouting through another tool or agent.
 
 ## Input
 
 ```
-$openspec-autoship [change-name] [--dry-run] [--no-push]
+/openspec-autoship [change-name] [--dry-run] [--no-push]
 ```
 
 - `change-name` (optional): the OpenSpec change to apply. If omitted, infer from
@@ -54,6 +40,9 @@ $openspec-autoship [change-name] [--dry-run] [--no-push]
   print the commits and pushes that would have been made.
 - `--no-push`: commit locally at checkpoints but skip all pushes.
 
+Mode flags override every phase. Dry-run skips commits and all remote writes.
+No-push allows local commits only.
+
 ## Phase 1 — Select the Change
 
 Follow `openspec-apply-change` step 1 exactly:
@@ -62,7 +51,7 @@ Follow `openspec-apply-change` step 1 exactly:
 - Otherwise infer from context, or auto-select if only one active change exists.
 - Only if ambiguous: `openspec list --json` and ask the user once.
 
-Always announce: `"Autoshipping change: <name> on branch <branch> — commits and pushes will happen automatically."`
+Announce the selected change, branch and mode after preflight.
 
 ## Phase 2 — Preflight Safety Gate
 
@@ -82,10 +71,11 @@ If this fails, stop: "Not in a Git repository." (hard blocker)
 git branch --show-current
 ```
 
-- **Refuse only on detached HEAD** (empty output): hard blocker.
-- **Do NOT refuse any named branch.** `main`, `master`, `release/*`, etc. are
-  all allowed for this skill; the user opted in. Still announce the branch in
-  the plan so it is visible.
+From clean `main`, fetch origin, require HEAD to match origin/main and verify
+the change name is a valid, unprotected branch name unused locally, remotely
+and in other worktrees. Create it with `git switch --no-track -c <change-name> origin/main`
+before editing. Stop on dirty main or collisions. Reuse a suitable checked-out
+change branch, including in a worktree. Never switch an unrelated branch.
 
 ### 3. Repository state
 
@@ -101,8 +91,18 @@ inseparable, treat it as a hard blocker for that task only).
 
 ### 4. Upstream
 
-- If the branch has no upstream, the first push uses `git push -u origin <branch>`. This is autonomous — do not ask.
-- If the branch has an upstream, plain `git push` is used.
+Before implementation, every commit and every push, verify the selected feature
+branch with `git branch --show-current`. Stop on detached HEAD, branch changes,
+protected destinations (including `main`, `master`, `release/*`, `hotfix/*` and
+`prod/*`), ambiguous ownership or unrelated commits. Verify the fetch and all
+push URLs of origin identify the intended repository. Check branch remote and
+merge configuration even if the tracking ref is missing. Accept only an unset
+upstream or `origin/<branch>` matching the local name. Stop on unsafe redirects,
+mirror configuration or mismatches. Never retarget an unsafe upstream.
+
+Use `git push --no-follow-tags -u origin HEAD:refs/heads/<branch>` on first push
+and omit `-u` thereafter. Apply the same checks and explicit destination when
+delegating. Never push in either local-only mode.
 
 ### 5. Secret scan (before every commit)
 
@@ -137,6 +137,22 @@ After each completed task (or tightly-coupled task group), run the commit-push
 sequence. This replaces `auto-commit-agent`'s "ask when in doubt" with
 "proceed when the gate passes".
 
+When this skill runs in OpenCode and the `shipper` subagent is available,
+delegate the commit and push operations after the parent has staged and verified the checkpoint.
+Pass the requested mode (`commit-only`, `commit-and-push`, or `push-only`),
+current branch, upstream state, and the `$openspec-autoship` authorization
+context. For commit modes, also pass the exact staged path allowlist and exact
+commit message. The parent owns implementation, task checkboxes, checks,
+staging, and scope review; the shipper only verifies staged checkpoints,
+commits them, and pushes when requested. Wait for the shipper's commit hash
+and push result before continuing. The shipper is optional: when it is not
+installed or exposed by the session, announce direct mode and perform the same
+verified commit and push sequence with Git yourself. Missing shipper alone is
+not a blocker. This fallback does not waive any safety gate, check, path
+allowlist, or platform permission. If a shipper that was invoked refuses the
+checkpoint or its checks fail, report the blocker rather than retrying directly.
+The parent handles push rejections under step 5 in either mode.
+
 ### 1. Stage explicit paths only
 
 ```bash
@@ -160,9 +176,9 @@ git diff --cached --stat
 
 ### 3. Commit
 
-```bash
-git commit -m "<type>: <lowercase imperative description>"
-```
+With an available shipper, ask it to commit the already staged files using the
+exact message and path allowlist. In direct mode, recheck the staged paths
+against that allowlist, then run `git commit -m "<exact-message>"` yourself.
 
 Conventional, lowercase imperative. Derive the type from the task:
 
@@ -177,20 +193,19 @@ Scope is optional: `feat(orchestrator): add reaction ingestion`.
 
 ### 4. Push immediately
 
-```bash
-git push                      # upstream exists
-git push -u origin <branch>   # no upstream yet
-```
+Use the verified explicit push from Phase 2 in both direct and delegated mode.
 
-With `--no-push`, skip. With `--dry-run`, skip both commit and push and report intent.
+With `--no-push`, use `commit-only` or commit directly without pushing. With
+`--dry-run`, do not call `shipper` or run commit/push; report intent only.
 
 ### 5. Push rejection handling
 
-If `git push` is rejected because the remote is ahead:
+If `git push` is rejected because the remote is ahead, in either mode:
 
-1. Run `git pull --no-rebase` (merge, never rebase — history must not be rewritten).
-2. If the merge auto-resolves cleanly: re-run any affected checks, commit the
-   merge, and push again. Continue autonomously.
+1. Run `git pull --no-rebase origin <branch>` (merge, never rebase — history must not be rewritten).
+2. If the merge auto-resolves cleanly: re-run any affected checks,
+   stage and verify the merge checkpoint, then commit and push through the
+   selected mode. Continue autonomously.
 3. If conflicts require judgment: hard blocker — report exactly which files
    conflict and stop. **Never** `git push --force` or `--force-with-lease`.
 
@@ -200,10 +215,25 @@ After the last task (or when `instructions apply` reports `all_done`):
 
 1. Ensure the working tree contains no unstaged task work (unrelated
    pre-existing files may remain untouched).
-2. Do a final `git push` (no-op if already pushed at the last checkpoint).
-3. Report using the template below, then suggest
-   `openspec-archive-change` — do **not** archive automatically; archiving is a
-   separate user decision.
+2. If a push is still needed and `--no-push` or `--dry-run` was not specified,
+   delegate a `push-only` request to the available shipper or push directly
+   in direct mode (a no-op if already pushed at the last checkpoint).
+
+Only in normal mode after the final successful push, verify the remote head
+matches local HEAD. Query open PRs in the origin repository by exact head
+repository, branch and base `main`. Stop on ambiguity or a failed lookup.
+Reuse a matching ready PR, mark a matching draft ready with `gh pr ready <number>`,
+or create one ready for review with `gh pr create --base main --head <branch>`
+only when none exists. Use the repository template, issue, change summary and
+actual validation results. Verify readiness and report the URL. Never merge a
+PR or enable auto-merge. A human merges after required checks pass.
+
+On failure report the pushed branch, hash and error. Retry only this handoff,
+starting with the lookup even after an uncertain creation result. With
+`--dry-run` or `--no-push`, perform no remote writes, including PR creation,
+edits or readiness changes. Report the local outcome instead.
+
+Report checkpoints and untouched files. Suggest archiving separately.
 
 ```
 ## Autoship Complete
@@ -219,12 +249,14 @@ After the last task (or when `instructions apply` reports `all_done`):
 ### Left Untouched (pre-existing)
 - <file>: <why>
 
-Next: archive with `$openspec-archive-change` when ready.
+Next: archive with `/opsx-archive` when ready.
 ```
 
 ## Pause Conditions (exhaustive)
 
 Pause ONLY for:
+
+- Failed safety, validation, branch, destination or PR handoff checks.
 
 - Change selection genuinely ambiguous (ask once, then continue).
 - Task unclear, implementation reveals a design issue, or a task needs work
@@ -232,6 +264,8 @@ Pause ONLY for:
 - Secrets detected in a task's diff.
 - Pre-existing user changes inseparably overlapping a task's files.
 - Merge conflicts after a push rejection that cannot auto-resolve.
+- The execution platform blocks an authorized commit or push. Report the exact refusal
+  and do not retry through another route.
 - openspec CLI reports `blocked` and the missing artifact is not part of this run.
 - User interrupts.
 
@@ -251,11 +285,11 @@ push permission, branch selection, or "is it a good time to push?"
 - **Always** run available quick checks (`build`, `test`, `lint` scripts from
   `package.json` or equivalent) before committing; on failure, fix forward if
   the fix is within the task's scope, otherwise pause as a hard blocker.
-- **Always** push after each checkpoint commit.
+- Push after each checkpoint commit in normal mode.
 - **Always** report hashes and the final summary.
 
 ## Fluid Workflow Integration
 
 Like `openspec-apply-change`, this skill can be invoked on a partially applied
 change: it picks up remaining tasks, checkpoints-and-pushes each one, and
-finishes with a final push. Prior commits by other skills are left untouched.
+finishes with a final push and PR handoff in normal mode. Prior commits by other skills are left untouched.
