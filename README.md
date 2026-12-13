@@ -46,10 +46,44 @@ On the development Mac, the first representative note took 2.00 s and the next t
 
 ## Device checks
 
-The Android integration tests use disposable accounts in the local Firebase emulators. For an Android emulator, run:
+**Android integration** runs daily at 18:17 UTC (02:17 Manila the next day). To run it on demand, choose Actions → Android integration → Run workflow, select the branch and confirm. Emulator startup and device tests run separately to keep pull requests fast. Check the run before merging risky device changes and link failures in follow-up issues.
+
+Start an Android virtual device and run this from the repository root. The script starts a loopback fixture on port 8787 for the offline review test, so stop any local model backend first. It uses disposable Firebase accounts and requires no live model.
 
 ```sh
-flutter test integration_test --dart-define=USE_FIREBASE_EMULATORS=true
+firebase emulators:exec --project demo-fitness-journal --only auth,firestore 'bash tool/test_device.sh'
 ```
 
 The Health Connect fixture check also accepts `HEALTH_FIXTURE_ORIGIN` as a Dart define. On a dedicated device, supply the origin of a synthetic one-hour session and grant exercise read permission. With `CHECK_HEART=true`, grant optional heart-rate access and provide one associated 118 BPM sample. The unavailable-device check uses `EXPECT_UNAVAILABLE=true`.
+
+## Run the required checks
+
+CI runs on every pull request into main and every push to main. Start from a clean checkout with Flutter 3.50.1 stable, the Android SDK, JDK 21 and Node 22.
+
+**Flutter** runs from the repository root.
+
+```sh
+flutter pub get
+dart format --output=none --set-exit-if-changed .
+flutter analyze
+flutter test
+flutter build apk --debug
+```
+
+**Firestore rules** uses `npm install --global firebase-tools@15.34.2` and the command in [Check account isolation](#check-account-isolation).
+
+**Backend** starts a temporary loopback server and checks for a 404 on an unknown route and a 401 on an unauthenticated interpretation request. No model or Firebase credentials are needed.
+
+```sh
+cd backend
+npm ci
+npm test
+```
+
+## Contribute a change
+
+Start from updated main and create a short-lived branch with `git switch -c <change-name>`. Push with `git push -u origin <change-name>` and open a ready-for-review pull request into main. Link the issue, summarize the changes and report tests and gaps.
+
+Autoship creates the branch from clean, current main or reuses your existing change branch. It pushes checkpoints and opens or reuses the PR. If handoff fails, retry the PR lookup for the same branch and base. Use `--no-push` for local commits or `--dry-run` to skip commits too. Neither mode writes to GitHub.
+
+Merge manually when the branch is up to date with main and **Flutter**, **Firestore rules** and **Backend** all pass. No reviewer approval is required. Dependabot PRs follow the same checks.

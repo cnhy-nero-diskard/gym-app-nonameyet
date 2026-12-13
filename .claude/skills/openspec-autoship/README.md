@@ -1,22 +1,9 @@
 # OpenSpec Autoship Skill
 
-Autonomous, hands-free execution of an OpenSpec change: applies every task
-(`openspec-apply-change` loop) and commits **and pushes** each coherent
-checkpoint (`auto-commit-agent` safety gate) until the whole change is on the
-remote — with zero manual oversight.
-
-## Files Created
-
-1. `.cline/skills/openspec-autoship/SKILL.md`
-   - Combined skill definition (apply loop + safety gate + autonomous push)
-
-## How It Combines the Two Skills
-
-| Source skill | What it contributes |
-| --- | --- |
-| `openspec-apply-change` | Change selection, `status`/`instructions` mechanics, context files, task loop, checkbox updates, apply guardrails |
-| `auto-commit-agent` | Preflight safety gate, explicit-path staging, conventional commit messages, diff verification |
-| New in this skill | Autonomy contract: no permission prompts, direct push to the current branch (including `main`), push-after-every-checkpoint, push-rejection auto-merge handling |
+Use the same workflow in Codex, Claude and OpenCode. Starting on clean,
+current main creates a short-lived branch named for the change. Reuse a
+suitable checked-out feature branch, including a worktree. Stop on collisions,
+dirty main, protected destinations or unsafe upstreams.
 
 ## Usage
 
@@ -27,13 +14,13 @@ $openspec-autoship --dry-run      # full pass, no commit/push
 $openspec-autoship --no-push      # commit checkpoints locally only
 ```
 
-## Autonomy Contract
+## Shipping
 
-- Commits and pushes happen automatically at every coherent checkpoint.
-- Pushes go to whatever non-detached branch is checked out, including `main`.
-- The only pauses are hard blockers: ambiguous change selection, unclear tasks /
-  design issues, secrets in a diff, inseparable pre-existing edits, unresolvable
-  merge conflicts, or a user interrupt.
+Push each verified checkpoint only to the matching branch on origin. After
+the final push find the open PR from that branch into main, mark a draft
+ready or create a ready PR if absent. Report the URL. On failure report the
+branch and hash and retry only the lookup and handoff. Never merge or enable
+auto-merge. Both local modes prohibit remote writes including PR updates.
 
 ## Safety Guarantees Retained
 
@@ -49,4 +36,4 @@ $openspec-autoship --no-push      # commit checkpoints locally only
 - Archiving the change is intentionally left to the user
   (`$openspec-archive-change`) — only implementation and shipping are automated.
 - If `git push` is rejected because the remote moved ahead, the skill merges
-  (`git pull --no-rebase`) and continues; it stops only on real conflicts.
+  (`git pull --no-rebase origin <branch>`) and continues; it stops only on real conflicts.

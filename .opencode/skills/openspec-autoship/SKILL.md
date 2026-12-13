@@ -18,32 +18,12 @@ One-shot autonomous execution pipeline that combines two existing skills:
 - **`openspec-apply-change`** — the task-selection, instruction-reading, and implementation loop
 - **`auto-commit-agent`** — the safety gate, staging rules, and conventional commit discipline
 
-and extends both: every coherent checkpoint is committed and, unless
-`--no-push` is set, pushed automatically after the safety gate passes. Do not
-ask for repeated approval; higher-priority platform controls still apply.
+## Autonomy contract
 
-## Autonomy Contract (read first)
-
-This skill exists to remove manual oversight. Follow these rules strictly:
-
-Calling this workflow through its provider-native trigger explicitly authorizes commits
-for task-only checkpoints and, unless `--no-push` is set, pushes to the checked-out
-branch's configured upstream (or `origin` when the branch has no upstream). Do not ask
-for a second approval for normal commits or pushes.
-
-This authorization does not override a higher-priority platform safety or egress
-control. If the platform rejects the exact authorized operation, stop and report the
-refusal; do not reroute it through another tool, agent, shell, or destination.
-
-1. **Never pause to ask permission to commit.** If the safety gate passes, commit.
-2. **Never pause to ask permission to push.** If the safety gate passes, push.
-3. **Never pause to ask which branch to use.** Ship to whatever non-detached
-   branch is checked out, including `main` and other protected branches. The
-   user has explicitly opted in to direct pushes on the current branch.
-4. **Never pause to ask "should I push now?"** Push after every coherent
-   checkpoint and once more at the end.
-5. The ONLY pause conditions are the hard blockers listed in
-   [Pause Conditions](#pause-conditions). Everything else runs to completion.
+Normal invocation authorizes task-only checkpoint commits, pushes to the verified
+feature branch and a ready-for-review PR into main. Proceed without repeated
+approval. Respect platform controls. If a platform rejects an operation, stop
+and report it without rerouting through another tool or agent.
 
 ## Input
 
@@ -59,6 +39,9 @@ refusal; do not reroute it through another tool, agent, shell, or destination.
   print the commits and pushes that would have been made.
 - `--no-push`: commit locally at checkpoints but skip all pushes.
 
+Mode flags override every phase. Dry-run skips commits and all remote writes.
+No-push allows local commits only.
+
 ## Phase 1 — Select the Change
 
 Follow `openspec-apply-change` step 1 exactly:
@@ -67,7 +50,7 @@ Follow `openspec-apply-change` step 1 exactly:
 - Otherwise infer from context, or auto-select if only one active change exists.
 - Only if ambiguous: `openspec list --json` and ask the user once.
 
-Always announce: `"Autoshipping change: <name> on branch <branch> — commits and pushes will happen automatically."`
+Announce the selected change, branch and mode after preflight.
 
 ## Phase 2 — Preflight Safety Gate
 
@@ -87,10 +70,11 @@ If this fails, stop: "Not in a Git repository." (hard blocker)
 git branch --show-current
 ```
 
-- **Refuse only on detached HEAD** (empty output): hard blocker.
-- **Do NOT refuse any named branch.** `main`, `master`, `release/*`, etc. are
-  all allowed for this skill; the user opted in. Still announce the branch in
-  the plan so it is visible.
+From clean `main`, fetch origin, require HEAD to match origin/main and verify
+the change name is a valid, unprotected branch name unused locally, remotely
+and in other worktrees. Create it with `git switch --no-track -c <change-name> origin/main`
+before editing. Stop on dirty main or collisions. Reuse a suitable checked-out
+change branch, including in a worktree. Never switch an unrelated branch.
 
 ### 3. Repository state
 
@@ -106,8 +90,18 @@ inseparable, treat it as a hard blocker for that task only).
 
 ### 4. Upstream
 
-- If the branch has no upstream, the first push uses `git push -u origin <branch>`. This is autonomous — do not ask.
-- If the branch has an upstream, plain `git push` is used.
+Before implementation, every commit and every push, verify the selected feature
+branch with `git branch --show-current`. Stop on detached HEAD, branch changes,
+protected destinations (including `main`, `master`, `release/*`, `hotfix/*` and
+`prod/*`), ambiguous ownership or unrelated commits. Verify the fetch and all
+push URLs of origin identify the intended repository. Check branch remote and
+merge configuration even if the tracking ref is missing. Accept only an unset
+upstream or `origin/<branch>` matching the local name. Stop on unsafe redirects,
+mirror configuration or mismatches. Never retarget an unsafe upstream.
+
+Use `git push --no-follow-tags -u origin HEAD:refs/heads/<branch>` on first push
+and omit `-u` thereafter. Apply the same checks and explicit destination when
+delegating. Never push in either local-only mode.
 
 ### 5. Secret scan (before every commit)
 
@@ -198,9 +192,7 @@ Scope is optional: `feat(orchestrator): add reaction ingestion`.
 
 ### 4. Push immediately
 
-With an available shipper, tell it whether to push to the configured upstream or
-set `origin` as upstream for the supplied current branch. In direct mode, run
-`git push` for an existing upstream, or `git push -u origin <branch>` otherwise.
+Use the verified explicit push from Phase 2 in both direct and delegated mode.
 
 With `--no-push`, use `commit-only` or commit directly without pushing. With
 `--dry-run`, do not call `shipper` or run commit/push; report intent only.
@@ -209,7 +201,7 @@ With `--no-push`, use `commit-only` or commit directly without pushing. With
 
 If `git push` is rejected because the remote is ahead, in either mode:
 
-1. Run `git pull --no-rebase` (merge, never rebase — history must not be rewritten).
+1. Run `git pull --no-rebase origin <branch>` (merge, never rebase — history must not be rewritten).
 2. If the merge auto-resolves cleanly: re-run any affected checks,
    stage and verify the merge checkpoint, then commit and push through the
    selected mode. Continue autonomously.
@@ -225,9 +217,22 @@ After the last task (or when `instructions apply` reports `all_done`):
 2. If a push is still needed and `--no-push` or `--dry-run` was not specified,
    delegate a `push-only` request to the available shipper or push directly
    in direct mode (a no-op if already pushed at the last checkpoint).
-3. Report using the template below, then suggest
-   `openspec-archive-change` — do **not** archive automatically; archiving is a
-   separate user decision.
+
+Only in normal mode after the final successful push, verify the remote head
+matches local HEAD. Query open PRs in the origin repository by exact head
+repository, branch and base `main`. Stop on ambiguity or a failed lookup.
+Reuse a matching ready PR, mark a matching draft ready with `gh pr ready <number>`,
+or create one ready for review with `gh pr create --base main --head <branch>`
+only when none exists. Use the repository template, issue, change summary and
+actual validation results. Verify readiness and report the URL. Never merge a
+PR or enable auto-merge. A human merges after required checks pass.
+
+On failure report the pushed branch, hash and error. Retry only this handoff,
+starting with the lookup even after an uncertain creation result. With
+`--dry-run` or `--no-push`, perform no remote writes, including PR creation,
+edits or readiness changes. Report the local outcome instead.
+
+Report checkpoints and untouched files. Suggest archiving separately.
 
 ```
 ## Autoship Complete
@@ -249,6 +254,8 @@ Next: archive with `/opsx-archive` when ready.
 ## Pause Conditions (exhaustive)
 
 Pause ONLY for:
+
+- Failed safety, validation, branch, destination or PR handoff checks.
 
 - Change selection genuinely ambiguous (ask once, then continue).
 - Task unclear, implementation reveals a design issue, or a task needs work
@@ -277,11 +284,11 @@ push permission, branch selection, or "is it a good time to push?"
 - **Always** run available quick checks (`build`, `test`, `lint` scripts from
   `package.json` or equivalent) before committing; on failure, fix forward if
   the fix is within the task's scope, otherwise pause as a hard blocker.
-- **Always** push after each checkpoint commit.
+- Push after each checkpoint commit in normal mode.
 - **Always** report hashes and the final summary.
 
 ## Fluid Workflow Integration
 
 Like `openspec-apply-change`, this skill can be invoked on a partially applied
 change: it picks up remaining tasks, checkpoints-and-pushes each one, and
-finishes with a final push. Prior commits by other skills are left untouched.
+finishes with a final push and PR handoff in normal mode. Prior commits by other skills are left untouched.
