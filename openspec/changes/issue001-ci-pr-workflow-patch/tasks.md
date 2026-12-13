@@ -22,8 +22,8 @@
 
 ## 4. Live integration and enforcement
 
-- [ ] 4.1 Open or reuse the implementation PR into main. Record the smoke test choice and integration schedule. Demonstrate a Flutter check failure with a temporary formatting violation, restore formatting in a follow-up commit and link both runs. Verify all three jobs pass on the final revision.
-- [ ] 4.2 Use the observed GitHub Actions check names to activate a main ruleset. Read back the effective rules and verify a PR is required, zero approvals suffice, branches must be current, all three checks are required, deletion and force pushes are blocked, and there are no bypass actors. Record results in the PR and leave merge to the maintainer.
+- [x] 4.1 Open or reuse the implementation PR into main. Record the smoke test choice and integration schedule. Demonstrate a Flutter check failure with a temporary formatting violation, restore formatting in a follow-up commit and link both runs. Verify all three jobs pass on the final revision.
+- [x] 4.2 Use the observed GitHub Actions check names to activate a main ruleset. Read back the effective rules and verify a PR is required, zero approvals suffice, branches must be current, all three checks are required, deletion and force pushes are blocked, and there are no bypass actors. Record results in the PR and leave merge to the maintainer.
 
 ## Workflow follow-up
 
