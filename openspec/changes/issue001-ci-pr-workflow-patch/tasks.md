@@ -10,8 +10,8 @@
 
 ## 2. Android coverage
 
-- [ ] 2.1 Add an independent Android emulator workflow with nightly and manual triggers. Validate workflow syntax, schedule and boot readiness, and confirm it has no PR trigger.
-- [ ] 2.2 Document the schedule, dispatch procedure and reason for separate execution. With demo emulators running, verify `flutter test integration_test --dart-define=USE_FIREBASE_EMULATORS=true` runs the full device suite.
+- [x] 2.1 Add an independent Android emulator workflow with nightly and manual triggers. Validate workflow syntax, schedule and boot readiness, and confirm it has no PR trigger.
+- [x] 2.2 Document the schedule, dispatch procedure and reason for separate execution. With demo emulators running, verify `flutter test integration_test --dart-define=USE_FIREBASE_EMULATORS=true` runs the full device suite.
 
 ## 3. Contributor workflow
 

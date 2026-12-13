@@ -46,10 +46,12 @@ On the development Mac, the first representative note took 2.00 s and the next t
 
 ## Device checks
 
-The Android integration tests use disposable accounts in the local Firebase emulators. For an Android emulator, run:
+**Android integration** runs daily at 18:17 UTC (02:17 Manila the next day). To run it on demand, choose Actions → Android integration → Run workflow, select the branch and confirm. Emulator startup and device tests run separately to keep pull requests fast. Check the run before merging risky device changes and link failures in follow-up issues.
+
+Start an Android virtual device and run this from the repository root. The script starts a loopback fixture on port 8787 for the offline review test, so stop any local model backend first. It uses disposable Firebase accounts and requires no live model.
 
 ```sh
-flutter test integration_test --dart-define=USE_FIREBASE_EMULATORS=true
+firebase emulators:exec --project demo-fitness-journal --only auth,firestore 'bash tool/test_device.sh'
 ```
 
 The Health Connect fixture check also accepts `HEALTH_FIXTURE_ORIGIN` as a Dart define. On a dedicated device, supply the origin of a synthetic one-hour session and grant exercise read permission. With `CHECK_HEART=true`, grant optional heart-rate access and provide one associated 118 BPM sample. The unavailable-device check uses `EXPECT_UNAVAILABLE=true`.
