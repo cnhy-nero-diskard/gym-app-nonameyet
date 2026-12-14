@@ -18,15 +18,26 @@ flutter run --dart-define=USE_FIREBASE_EMULATORS=true
 
 The Android emulator reaches the host at `10.0.2.2`. Set `EMULATOR_HOST` with another Dart define if you use an ADB reverse tunnel.
 
-## Use a Firebase project
+## Use your own Firebase project
 
-The app's Firebase project is `pawisdom`, with Firestore in `asia-southeast1` and the Android app registered as `dev.diskard.pawisdom`. For a different project, register that Android package, enable email/password authentication, and create a Firestore database. Deploy the included rules with `firebase deploy --only firestore:rules --project pawisdom` (or your project ID).
+Pawisdom brings its own infrastructure: everyone runs it on their own Firebase project, with their own keys and billing. There is no shared backend. The owner's project, `pawisdom` (Firestore in `asia-southeast1`), is owner-only: once an owner's account exists, sign-ups are turned off.
 
-Supply the Android app's Firebase client configuration in a local JSON file named `firebase-client.local.json`. Git ignores it, so don't commit it. The file holds `FIREBASE_PROJECT_ID`, `FIREBASE_APP_ID`, `FIREBASE_API_KEY` and `FIREBASE_SENDER_ID`. The values come from `firebase apps:sdkconfig ANDROID <app-id> --project pawisdom`: the project ID, the `mobilesdk_app_id`, the `current_key` and the project number.
+To set up yours:
+1. Create a Firebase project. Enable email/password authentication, and create a Firestore database.
+2. Register an Android app with the package `dev.diskard.pawisdom`.
+3. Deploy the included rules with `firebase deploy --only firestore:rules --project <your-project>`.
+
+Supply the Android app's Firebase client configuration in a local JSON file named `firebase-client.local.json`. Git ignores it, so don't commit it. The file holds `FIREBASE_PROJECT_ID`, `FIREBASE_APP_ID`, `FIREBASE_API_KEY` and `FIREBASE_SENDER_ID`. The values come from `firebase apps:sdkconfig ANDROID <app-id> --project <your-project>`: the project ID, the `mobilesdk_app_id`, the `current_key` and the project number.
 
 ```sh
 flutter run --dart-define-from-file=firebase-client.local.json
 ```
+
+[docs/release.md](docs/release.md) covers the rest:
+- your release key
+- release builds and their checks
+- App Check with Play Integrity
+- turning off sign-ups once your own account exists
 
 ## Check account isolation
 
@@ -50,7 +61,7 @@ When neither model answers, the line offers **Retry interpretation** and keeps i
 
 **Jev key.** Each account pastes its own TypeSafe API key in **AI settings**, the sparkle icon in the app bar. The app checks the key with Jev and saves it only in that account's `users/{uid}/settings/ai` document. It shows only the last four characters. You can replace or remove the key there.
 
-No key is compiled into any build, committed or given to CI. A public release built on GitHub Actions passes only the Firebase client config and the signing key, and it uses Gemini until the user saves a key. The git-ignored `typesafe.local.json` holds a key for the developer benchmark only. The app never reads it.
+No key is compiled into any build, committed or given to CI. The release check (`tool/check_apk.sh`) fails any APK that contains your local Jev key. A future public release will carry no Firebase config or keys. It gets only the signing key, and it uses Gemini until the user saves a key. The git-ignored `typesafe.local.json` holds a key for the developer benchmark only. The app never reads it.
 
 **Run with Firebase.** With `firebase-client.local.json` in place, run:
 
@@ -60,13 +71,13 @@ flutter run --dart-define-from-file=firebase-client.local.json
 
 Firebase AI Logic requires App Check:
 
-- **Debug builds** use the App Check debug provider. On first launch the SDK logs a debug token. Register it in the Firebase console under App Check → Apps → Manage debug tokens. To keep one registered token across reinstalls, add it to `firebase-client.local.json` as `APP_CHECK_DEBUG_TOKEN`.
-- **Release builds** use Play Integrity. A sideloaded release needs Play Integrity set up for apps distributed outside Google Play before the fallback works.
+- **Debug builds** use the App Check debug provider. On first launch the SDK logs a debug token. Register it in the Firebase console under App Check → Apps → Manage debug tokens. To keep one registered token across reinstalls, pass it with `--dart-define=APP_CHECK_DEBUG_TOKEN=<token>` on debug runs. Keep it out of the file you build releases with, and delete tokens you no longer use.
+- **Release builds** use Play Integrity and never carry a debug token. A sideloaded release needs the release certificate registered, App Check set to accept apps from outside Google Play, and the Play Integrity API enabled ([docs/release.md](docs/release.md#app-check-with-play-integrity-sideloaded-apks)). Do it before 2027-01-21, when Firebase permanently enforces App Check for AI Logic. Until then the Gemini fallback may be rejected in a release build, but Jev still answers.
 - **Emulator mode** skips App Check and the Gemini fallback, so only Jev answers.
 
 **Terms and monitoring.** Leave Firebase AI Logic monitoring off in the console. The app never turns it on. On `pawisdom`, the fallback runs on the Spark plan under the Gemini API's unpaid-service terms, which allow prompts to be used for product improvement and human review. The owner accepts this as the project's only user.
 
-**Owner-only project.** `pawisdom` is owner-only. Anyone else uses their own Firebase project, built from source with their own config until the app can connect at runtime, so their notes, Gemini quota and terms are their own.
+**Owner-only project.** `pawisdom` is owner-only, and sign-ups are turned off once the owner's account exists. Anyone else uses their own Firebase project and signing key, building from source with their own config until the app can connect to a project at runtime. Their notes, Gemini quota and terms are then their own. Personal builds carry their project's client config, so they are installed only on their owner's devices and never published ([docs/release.md](docs/release.md#distribution)).
 
 **What leaves the device.** A request carries only:
 
@@ -99,6 +110,22 @@ firebase emulators:exec --project demo-fitness-journal --only auth,firestore 'ba
 ```
 
 The Health Connect fixture check also accepts `HEALTH_FIXTURE_ORIGIN` as a Dart define. On a dedicated device, supply the origin of a synthetic one-hour session and grant exercise read permission. With `CHECK_HEART=true`, grant optional heart-rate access and provide one associated 118 BPM sample. The unavailable-device check uses `EXPECT_UNAVAILABLE=true`.
+
+## Build a release
+
+Release builds are signed with a dedicated release key and checked before anyone installs them. A release build without the key fails. It never falls back to the debug key.
+
+```sh
+export PAWISDOM_KEY_PROPERTIES="$HOME/.config/pawisdom/release/key.properties"
+tool/build_release.sh personal
+```
+
+Create the key once with `tool/create_release_key.sh`. A personal build carries your Firebase config, so install it only on your own devices. [docs/release.md](docs/release.md) covers:
+- the key, its backups and recovery
+- the release check
+- installing a build
+- App Check for sideloaded APKs
+- distribution
 
 ## App icon
 

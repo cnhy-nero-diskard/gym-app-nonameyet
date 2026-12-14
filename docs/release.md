@@ -151,3 +151,64 @@ Never attach a personal APK to a GitHub release, issue or pull request, or share
     It gets no Firebase config, Jev key or debug token. Its signing secrets need a change to CI's "Isolated checks" requirement.
   - **An in-app updater.** It checks the package name, a higher version code, the `.sha256` asset and that the new APK's signer matches the installed app. Android also refuses an update from another signer. It needs `REQUEST_INSTALL_PACKAGES`.
 - **Android developer verification.** Google is extending developer verification to all certified Android devices in 2027. It started on 2026-09-30 in Brazil, Indonesia, Singapore and Thailand. Once it applies, installing a directly downloaded APK needs the developer to be verified and `dev.diskard.pawisdom` to be registered with an APK signed by this key. `adb install` stays exempt. A free Android Developer Console account covers up to 50 devices, and a Play Console account can register apps distributed outside Play. Register before it reaches your country.
+
+## Firebase setup for a release build
+
+Do these steps once per Firebase project, in that project's console. They change live settings, so do them yourself or approve each one. The examples use the owner's project `pawisdom`; replace it with your project ID.
+
+### Register the release certificate
+
+Add the release certificate's SHA-256 to the Android app `dev.diskard.pawisdom`:
+
+```sh
+firebase apps:list ANDROID --project pawisdom                          # find the app ID
+firebase apps:android:sha:create <app-id> <SHA-256 with colons> --project pawisdom
+firebase apps:android:sha:list <app-id> --project pawisdom             # confirm
+```
+
+### App Check with Play Integrity (sideloaded APKs)
+
+Firebase AI Logic requires App Check. Firebase enforced it automatically on 2026-11-02. A project can postpone enforcement only until **2027-01-21**; after that it can't be turned off. Release builds attest with Play Integrity, and nothing in the code needs to change. Jev doesn't use App Check, so it keeps answering either way. The Gemini fallback works in a release build only once these steps are done:
+
+1. **Register the app.** In the Firebase console, go to Security → App Check → **Apps**, choose the Android app, and register **Play Integrity** with the release SHA-256.
+2. **Choose the outside-Google-Play settings.** Under the app's advanced Play Integrity settings, set:
+   - `PLAY_RECOGNIZED`: **Not required** (only apps published on Google Play can receive it)
+   - `LICENSED`: **Not required** (only installs from Google Play can receive it)
+   - minimum device integrity: **Device integrity**. On Android 13 and later, apps not installed from Play still receive this label but not the basic or strong ones.
+3. **Enable the Play Integrity API.**
+   - First, enable it in the project's Google Cloud console: APIs & Services → Enable APIs and services → Play Integrity API → Enable. Android's docs describe this route for apps distributed only outside Google Play. It's free, with 10,000 requests a day.
+   - If the release build's fallback is still rejected on your phone, follow Firebase's documented route instead. Create a Google Play Console developer account (one-time US$25). Add the app there without publishing it, then link the Firebase project under Release → App integrity → Play Integrity API → **Link Cloud project**. You must be an Owner of the project.
+4. **Test on a real phone.** Emulators don't receive `MEETS_DEVICE_INTEGRITY`. Remove your Jev key in AI settings and enter a line with a comment. The preview must show `via gemini-3.1-flash-lite`.
+
+Leave the token lifetime at its default (1 hour), and leave limited-use tokens off. Phones without Google Play services, or that fail device integrity, can't use the Gemini fallback.
+
+**Debug tokens.** A registered debug token lets any build pass App Check for that project. Keep debug tokens out of `firebase-client.local.json` while building releases. The release check fails if one ends up in an APK. Delete tokens you no longer use under App Check → Apps → ⋮ → **Manage debug tokens**.
+
+**Monitoring.** Leave Firebase AI Logic monitoring off. The app never turns it on.
+
+### Keep a personal project owner-only
+
+A personal build carries its project's client configuration, and anyone with the APK can extract it. These steps make sure that's not enough to use the project:
+
+1. Create your own account first: in the app, or in the console under Authentication → Users → **Add user**.
+2. **Turn off sign-up.** Go to Authentication → Settings → **User actions** and clear **Enable create (sign-up)**. This is the project setting `client.permissions.disabledUserSignup`: no client, including the app and the REST API, can create accounts any more. Existing accounts keep signing in, and the console can still add users.
+   - If the console offers this setting only after upgrading to Firebase Authentication with Identity Platform, stop and decide first. After the upgrade, a no-cost Spark project is limited to 3,000 daily active users.
+3. **Remove stray accounts.** Delete every account except your own under Authentication → Users, including accounts made during testing.
+4. **Prune debug tokens** as described above.
+
+In the app, **Create an account** now ends in an error, and the console lists no new user.
+
+## Deploy Pawisdom on your own infrastructure
+
+Pawisdom never uses a shared backend. To run it yourself:
+
+1. Create a Firebase project. Enable Authentication with **Email/Password**, then create a Firestore database.
+2. Deploy the rules: `firebase deploy --only firestore:rules --project <your-project>`.
+3. Register an Android app with package `dev.diskard.pawisdom`. Write its client config to `firebase-client.local.json`, as the README describes.
+4. Enable Firebase AI Logic with the Gemini Developer API, and leave monitoring off.
+5. Create your own release key ([The release key](#the-release-key)), and record its fingerprint in your copy of `android/release-certificate.sha256`.
+6. Register the certificate and App Check ([Firebase setup for a release build](#firebase-setup-for-a-release-build)).
+7. Build with `tool/build_release.sh personal`, install, and create your account. Then turn sign-up off.
+8. Paste your own TypeSafe key in **AI settings** if you want Jev. Without one, the app uses the Gemini fallback.
+
+Your notes, Gemini quota, terms and billing stay in your own project. An APK signed with your key can't update one signed with someone else's key, and the reverse is also true.

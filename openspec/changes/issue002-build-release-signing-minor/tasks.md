@@ -78,7 +78,7 @@
 
 ## 3. Firebase isolation, App Check and independent deployments
 
-- [ ] 3.1 Add the Firebase sections of `docs/release.md`:
+- [x] 3.1 Add the Firebase sections of `docs/release.md`:
   - registering the release fingerprint (`firebase apps:android:sha:create` / `sha:list`)
   - the App Check Play Integrity registration and its outside-Google-Play preset
   - enabling the Play Integrity API: the Cloud console first, Play Console linking if needed
@@ -90,7 +90,7 @@
   - monitoring off
 
   Verify that the read-only `firebase apps:android:sha:list` command runs as written against `pawisdom`
-- [ ] 3.2 Rewrite the README's "Use a Firebase project" section as steps for deploying on your own Firebase project with your own key, with `pawisdom` named only as the owner's owner-only project. Update the App Check "Release builds" bullet, link `docs/release.md`, and stop suggesting `APP_CHECK_DEBUG_TOKEN` for release builds. Verify that `git grep -n "debug keys\|getByName(\"debug\")" -- android README.md docs` finds nothing, and that every relative link in the README and `docs/release.md` points to an existing file
+- [x] 3.2 Rewrite the README's "Use a Firebase project" section as steps for deploying on your own Firebase project with your own key, with `pawisdom` named only as the owner's owner-only project. Update the App Check "Release builds" bullet, link `docs/release.md`, and stop suggesting `APP_CHECK_DEBUG_TOKEN` for release builds. Verify that `git grep -n "debug keys\|getByName(\"debug\")" -- android README.md docs` finds nothing, and that every relative link in the README and `docs/release.md` points to an existing file
 
 ## 4. Integration checks
 
