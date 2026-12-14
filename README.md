@@ -18,7 +18,13 @@ The Android emulator reaches the host at `10.0.2.2`. Set `EMULATOR_HOST` with an
 
 ## Use a Firebase project
 
-Register the Android package `dev.fitnessjournal.fitness_journal`, enable email/password authentication, and create a Firestore database. Deploy the included rules with `firebase deploy --only firestore:rules --project YOUR_PROJECT_ID`. Supply the Android app's Firebase client configuration with `--dart-define-from-file` using a local JSON file containing `FIREBASE_PROJECT_ID`, `FIREBASE_APP_ID`, `FIREBASE_API_KEY`, and `FIREBASE_SENDER_ID`.
+The app's Firebase project is `pawisdom`, with Firestore in `asia-southeast1` and the Android app registered as `dev.diskard.pawisdom`. For a different project, register that Android package, enable email/password authentication, and create a Firestore database. Deploy the included rules with `firebase deploy --only firestore:rules --project pawisdom` (or your project ID).
+
+Supply the Android app's Firebase client configuration in a local JSON file named `firebase-client.local.json`. Git ignores it, so don't commit it. The file holds `FIREBASE_PROJECT_ID`, `FIREBASE_APP_ID`, `FIREBASE_API_KEY` and `FIREBASE_SENDER_ID`. The values come from `firebase apps:sdkconfig ANDROID <app-id> --project pawisdom`: the project ID, the `mobilesdk_app_id`, the `current_key` and the project number.
+
+```sh
+flutter run --dart-define-from-file=firebase-client.local.json
+```
 
 ## Check account isolation
 
