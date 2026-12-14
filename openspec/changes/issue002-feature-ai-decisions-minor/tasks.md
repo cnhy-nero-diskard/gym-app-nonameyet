@@ -111,7 +111,7 @@
 ## 8. Live benchmark
 
 - [x] 8.1 Add `tool/decision_benchmark.dart`. It reads `TYPESAFE_API_KEY` from `typesafe.local.json` and runs the three representative notes through `lib/assist.dart` and `JevDecider`. It prints latency, accepted context, the answering model and input tokens, and exits with a clear message when the key is missing. Verify that `dart analyze tool/decision_benchmark.dart` is clean and a run without the key prints that message
-- [ ] 8.2 With the owner's key in `typesafe.local.json`, run `dart run tool/decision_benchmark.dart` and record the latencies, the classification of the three notes, the input tokens and the estimated cost in the README in place of the Ollama figures. Verify that the README states the numbers and the date measured
+- [x] 8.2 With the owner's key in `typesafe.local.json`, run `dart run tool/decision_benchmark.dart` and record the latencies, the classification of the three notes, the input tokens and the estimated cost in the README in place of the Ollama figures. Verify that the README states the numbers and the date measured
 
 ## 9. Integration checks
 
