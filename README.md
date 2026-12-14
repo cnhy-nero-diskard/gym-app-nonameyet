@@ -62,6 +62,16 @@ firebase emulators:exec --project demo-fitness-journal --only auth,firestore 'ba
 
 The Health Connect fixture check also accepts `HEALTH_FIXTURE_ORIGIN` as a Dart define. On a dedicated device, supply the origin of a synthetic one-hour session and grant exercise read permission. With `CHECK_HEART=true`, grant optional heart-rate access and provide one associated 118 BPM sample. The unavailable-device check uses `EXPECT_UNAVAILABLE=true`.
 
+## App icon
+
+The launcher icon is the Pawisdom "nib drop": a cream drop on green `#285C49`. Its artwork lives in `assets/icon/`: the SVG sources, the 1024 px layers the Android icons are generated from, and `pawisdom_icon_512.png` for the Play Store listing. The generator is `flutter_launcher_icons`, configured in `pubspec.yaml`. After changing the artwork, regenerate the adaptive, themed (monochrome) and legacy Android icons from the repository root:
+
+```sh
+dart run flutter_launcher_icons
+```
+
+Reinstall the app to see the new icon. Some launchers keep showing the old one until they restart.
+
 ## Run the required checks
 
 CI runs on every pull request into main and every push to main. Start from a clean checkout with Flutter 3.50.1 stable, the Android SDK, JDK 21 and Node 22.
