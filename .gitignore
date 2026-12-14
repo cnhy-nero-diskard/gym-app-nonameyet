@@ -53,3 +53,4 @@ app.*.map.json
 
 # Local Firebase client config (passed with --dart-define-from-file)
 firebase-client.local.json
+local.properties
