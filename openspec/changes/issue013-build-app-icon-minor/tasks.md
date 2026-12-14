@@ -14,8 +14,10 @@
 
 ## 3. Device verification
 
-- [ ] 3.1 Install the debug APK on a device, then verify on the home screen, in the app drawer and on the recent-apps screen that the nib drop shows unclipped with no Flutter logo (spec: "Launcher icon shows the Pawisdom mark", "Adaptive icon keeps the mark inside the safe zone")
-- [ ] 3.2 On an Android 13+ device, turn on themed icons and verify that the icon is drawn as the themed drop silhouette with the slit and hole cut out (spec: "Themed icon on Android 13 and later")
+- [x] 3.1 Install the debug APK on a device, then verify on the home screen, in the app drawer and on the recent-apps screen that the nib drop shows unclipped with no Flutter logo (spec: "Launcher icon shows the Pawisdom mark", "Adaptive icon keeps the mark inside the safe zone")
+- [x] 3.2 On an Android 13+ device, turn on themed icons and verify that the icon is drawn as the themed drop silhouette with the slit and hole cut out (spec: "Themed icon on Android 13 and later")
+
+The owner personally checked 3.1 and 3.2 on a device on 2026-12-14 and confirmed both.
 
 ## Workflow follow-up
 
