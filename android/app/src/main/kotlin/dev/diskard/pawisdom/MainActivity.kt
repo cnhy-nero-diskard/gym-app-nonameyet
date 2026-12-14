@@ -1,4 +1,4 @@
-package dev.fitnessjournal.fitness_journal
+package dev.diskard.pawisdom
 
 import android.os.Build
 import io.flutter.embedding.android.FlutterFragmentActivity

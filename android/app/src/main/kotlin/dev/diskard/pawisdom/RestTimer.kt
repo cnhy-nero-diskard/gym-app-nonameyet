@@ -1,4 +1,4 @@
-package dev.fitnessjournal.fitness_journal
+package dev.diskard.pawisdom
 
 import android.Manifest
 import android.app.AlarmManager
