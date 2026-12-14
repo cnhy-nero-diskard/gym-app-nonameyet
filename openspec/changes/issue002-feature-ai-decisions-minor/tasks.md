@@ -119,7 +119,7 @@
 - [x] 9.2 On a device or emulator, run with `--dart-define-from-file=firebase-client.local.json` and a registered App Check debug token. Save a working key in AI settings, then enter `Cable lateral raise 5kg 10rps (painful but no lingering aches)`. Verify that the preview shows `during · painful`, `after · no lingering aches` and `via jev-1.14.0` (spec: "Save a working key", "Jev answers a line")
 - [x] 9.3 Remove the key in AI settings and enter the same line. Verify that the preview shows the same classification `via gemini-3.1-flash-lite` (spec: "Remove the key", "Account without a Jev key", "The fallback answers a line")
 - [x] 9.4 In airplane mode, enter `Bench press 10kg 12x12rps` and `Bench press 10kg 12x12rps (easy)`. Verify that the first completes without a retry and the second offers "Retry interpretation" and completes after reconnecting (spec: "Plain line while offline", "Both models are unreachable")
-- [ ] 9.5 Mark a station busy in a routine with a gym list and ask for a substitute. Verify that a listed exercise appears with a reason, and that accepting it updates the planned item (spec: "Replace a movement with an occupied station")
+- [x] 9.5 Mark a station busy in a routine with a gym list and ask for a substitute. Verify that a listed exercise appears with a reason, and that accepting it updates the planned item (spec: "Replace a movement with an occupied station")
 
 ## Workflow follow-up
 
