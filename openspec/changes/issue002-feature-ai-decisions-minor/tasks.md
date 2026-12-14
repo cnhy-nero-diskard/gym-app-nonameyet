@@ -56,7 +56,7 @@
 
 ## 5. Gemini fallback and App Check
 
-- [ ] 5.1 Add `lib/gemini.dart` with `GeminiDecider` on `FirebaseAI.googleAI()`:
+- [x] 5.1 Add `lib/gemini.dart` with `GeminiDecider` on `FirebaseAI.googleAI()`:
   - model `gemini-3.1-flash-lite`
   - a JSON `responseSchema`: an enum string per choice and a boolean per yes/no, all required
   - `ThinkingLevel.minimal` and a small `maxOutputTokens`
