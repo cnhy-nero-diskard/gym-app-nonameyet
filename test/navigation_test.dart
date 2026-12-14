@@ -1,5 +1,5 @@
-import 'package:fitness_journal/account.dart';
-import 'package:fitness_journal/journal_store.dart';
+import 'package:pawisdom/account.dart';
+import 'package:pawisdom/journal_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 

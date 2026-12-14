@@ -1,6 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:fitness_journal/interpretation.dart';
-import 'package:fitness_journal/progress.dart';
+import 'package:pawisdom/interpretation.dart';
+import 'package:pawisdom/progress.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

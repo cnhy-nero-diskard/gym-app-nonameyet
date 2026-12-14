@@ -1,4 +1,4 @@
-import 'package:fitness_journal/progress.dart';
+import 'package:pawisdom/progress.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

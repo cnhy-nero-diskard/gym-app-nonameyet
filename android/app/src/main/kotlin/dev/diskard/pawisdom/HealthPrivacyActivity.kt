@@ -11,7 +11,7 @@ class HealthPrivacyActivity : Activity() {
         setContentView(TextView(this).apply {
             setPadding(40, 64, 40, 40)
             textSize = 18f
-            text = "With your permission, Workout journal reads completed exercise sessions and stores them in your private Firebase-backed history. Heart-rate access is optional. You can turn off imports in Connected workouts and remove individual records from History."
+            text = "With your permission, Pawisdom reads completed exercise sessions and stores them in your private Firebase-backed history. Heart-rate access is optional. You can turn off imports in Connected workouts and remove individual records from History."
         })
     }
 }

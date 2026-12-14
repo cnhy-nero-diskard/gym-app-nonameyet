@@ -23,7 +23,7 @@ class WorkoutJournal extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Workout journal',
+      title: 'Pawisdom',
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff285c49)),
       ),

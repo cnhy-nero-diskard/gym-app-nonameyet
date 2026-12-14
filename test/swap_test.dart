@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fitness_journal/guidance.dart';
-import 'package:fitness_journal/interpretation.dart';
+import 'package:pawisdom/guidance.dart';
+import 'package:pawisdom/interpretation.dart';
 
 void main() {
   test('swaps one intended movement and records the performed setup', () {

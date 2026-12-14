@@ -1,5 +1,5 @@
-name: fitness_journal
-description: "A note-first personal workout journal."
+name: pawisdom
+description: "Pawisdom turns freeform workout notes into a personal training history."
 publish_to: 'none'
 version: 0.1.0+1
 

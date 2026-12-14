@@ -1,4 +1,6 @@
-# Workout journal
+# Pawisdom
+
+Pawisdom is a personal fitness journal for logging workouts in freeform notes, reviewing sets and tracking progress.
 
 ## Run on an Android emulator
 

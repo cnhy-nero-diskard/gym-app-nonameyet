@@ -7,7 +7,7 @@
     <uses-permission android:name="android.permission.health.READ_EXERCISE" />
     <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
     <application
-        android:label="Workout journal"
+        android:label="Pawisdom"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <service android:name="androidx.health.platform.client.impl.sdkservice.HealthDataSdkService"

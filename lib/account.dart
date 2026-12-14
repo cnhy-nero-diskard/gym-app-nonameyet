@@ -96,7 +96,7 @@ class _SignInState extends State<SignIn> {
   Widget build(BuildContext context) {
     final action = creating ? 'Create account' : 'Sign in';
     return Scaffold(
-      appBar: AppBar(title: const Text('Workout journal')),
+      appBar: AppBar(title: const Text('Pawisdom')),
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [

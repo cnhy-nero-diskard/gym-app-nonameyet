@@ -1,8 +1,8 @@
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:fitness_journal/account.dart';
-import 'package:fitness_journal/health.dart';
-import 'package:fitness_journal/journal_store.dart';
-import 'package:fitness_journal/live_note.dart';
+import 'package:pawisdom/account.dart';
+import 'package:pawisdom/health.dart';
+import 'package:pawisdom/journal_store.dart';
+import 'package:pawisdom/live_note.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
