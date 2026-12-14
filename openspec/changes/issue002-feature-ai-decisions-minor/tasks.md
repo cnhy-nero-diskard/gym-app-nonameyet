@@ -52,7 +52,7 @@
   - "Jev unreachable while saving": an unchecked key is saved with its message
   - "Remove the key": removal clears it
   - "Another account on the same device": a second account sees no key
-- [ ] 4.3 Add a cross-account read and write case for `users/{uid}/settings/ai` to `tool/check_owner_rules.mjs`, and verify that `firebase emulators:exec --project demo-fitness-journal --only auth,firestore 'node tool/check_owner_rules.mjs'` passes
+- [x] 4.3 Add a cross-account read and write case for `users/{uid}/settings/ai` to `tool/check_owner_rules.mjs`, and verify that `firebase emulators:exec --project demo-fitness-journal --only auth,firestore 'node tool/check_owner_rules.mjs'` passes
 
 ## 5. Gemini fallback and App Check
 

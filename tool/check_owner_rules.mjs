@@ -18,14 +18,17 @@ async function signIn(method, credentials) {
   return response.json();
 }
 
-async function record(account, owner, method) {
-  const url = `http://${store}/v1/projects/${project}/databases/(default)/documents/users/${owner}/sessions/check`;
+async function record(account, owner, method, path = 'sessions/check', field = 'note') {
+  const url = `http://${store}/v1/projects/${project}/databases/(default)/documents/users/${owner}/${path}`;
   return fetch(url, {
     method,
     headers: {'Authorization': `Bearer ${account.idToken}`, 'Content-Type': 'application/json'},
-    body: method === 'PATCH' ? JSON.stringify({fields: {note: {stringValue: owner}}}) : undefined,
+    body: method === 'PATCH' ? JSON.stringify({fields: {[field]: {stringValue: owner}}}) : undefined,
   });
 }
+
+// Each account's Jev key lives in users/{uid}/settings/ai.
+const aiSettings = ['settings/ai', 'typesafeApiKey'];
 
 const accounts = [];
 for (let i = 0; i < 2; i++) {
@@ -36,12 +39,17 @@ for (let i = 0; i < 2; i++) {
   const response = await record(reopened, account.localId, 'GET');
   assert.equal(response.status, 200);
   assert.equal((await response.json()).fields.note.stringValue, account.localId);
+  assert.equal((await record(account, account.localId, 'PATCH', ...aiSettings)).status, 200);
+  const key = await record(reopened, account.localId, 'GET', ...aiSettings);
+  assert.equal(key.status, 200);
+  assert.equal((await key.json()).fields.typesafeApiKey.stringValue, account.localId);
   accounts.push(reopened);
 }
 for (const [i, account] of accounts.entries()) {
   const other = accounts[1 - i].localId;
   for (const method of ['GET', 'PATCH', 'DELETE']) {
     assert.equal((await record(account, other, method)).status, 403);
+    assert.equal((await record(account, other, method, ...aiSettings)).status, 403);
   }
 }
-console.log('Both accounts reopened their own record and could not read, write, or delete the other record.');
+console.log('Both accounts reopened their own record and AI settings and could not read, write, or delete the other account\'s.');
