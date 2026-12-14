@@ -152,3 +152,62 @@ Json applyContext(Json entry, String text, Json context) {
   a['context'] = context;
   return {...entry, 'state': 'suggested', 'annotation': a};
 }
+
+/// What a swap asks a model, and the options its answer refers to.
+class SwapDecision {
+  const SwapDecision(this.request, this.item, this.options);
+  final DecisionRequest request;
+  final Json item;
+  final List<Json> options;
+}
+
+String describeOption(Json option) {
+  final movement = (option['movement'] as String? ?? '').trim();
+  return '${option['exercise']} on ${option['station']}'
+      '${movement.isEmpty ? '' : ' (movement: $movement)'}';
+}
+
+SwapDecision swapDecision(Json item, List<Json> available) {
+  final options = {
+    for (final o in available) o['id'] as String: describeOption(o),
+  };
+  return SwapDecision(
+    DecisionRequest(
+      {
+        'planned_exercise': '${item['exercise'] ?? ''}',
+        'movement': '${item['movement'] ?? ''}',
+      },
+      [
+        YesNoQuestion(
+          'fits',
+          'Does any of these options train the same movement or muscle '
+              'group as the planned exercise: ${options.values.join('; ')}?',
+        ),
+        ChoiceQuestion(
+          'replacement',
+          'Which option best replaces the planned exercise?',
+          options,
+        ),
+      ],
+    ),
+    item,
+    available,
+  );
+}
+
+/// `{id, reason, model}` for an accepted offered option, otherwise null.
+/// The reason is written on the device, never by the model.
+Json? swapCandidate(SwapDecision swap, Decision decision) {
+  final id = acceptedChoice(decision, 'fits', 'replacement');
+  final option = swap.options.where((o) => o['id'] == id).firstOrNull;
+  if (option == null) return null;
+  final movement = (option['movement'] as String? ?? '').trim();
+  return {
+    'id': id,
+    'reason':
+        '${option['exercise']} on ${option['station']} is free and trains '
+        '${movement.isEmpty ? 'a similar movement' : 'the same $movement movement'} '
+        'as ${swap.item['exercise']}.',
+    'model': decision.model,
+  };
+}

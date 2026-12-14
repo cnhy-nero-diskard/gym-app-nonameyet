@@ -83,14 +83,14 @@
   - the sets are identical before and after mapping
   - a line with nothing to decide builds no request
   - the request contains only the line, its phrases and the options (no rules, UID, key or other lines)
-- [ ] 6.2 Rewrite `lib/model.dart`:
+- [x] 6.2 Rewrite `lib/model.dart`:
   - remove `askModel` and `MODEL_ENDPOINT`
   - add a replaceable `decider`: Jev with the signed-in account's key source and the Gemini fallback, or Jev only in emulator mode
   - route `contextualize` through `lib/assist.dart`. When a request is needed and fails, `DecisionUnavailable` is raised so callers set `retry`. With no request, it returns `suggested`
   - make `previewText` append `via <model>`
 
   Verify that `test/model_revision_test.dart` still passes and that a new `test/model_test.dart` with a fake decider covers the suggested result with its model, the no-request path and the propagated failure
-- [ ] 6.3 Add the swap request and mapping to `lib/assist.dart`: a companion `fits` noul plus a `replacement` choice over option IDs, and a reason built on the device. Add `suggestSubstitute` to `lib/model.dart`. In `lib/swap.dart`, use it, record `suggestedBy` on the chosen item, and keep "No matching substitute found." and "Unable to suggest a substitute…" for no fit and for failure. Verify with new cases in `test/swap_test.dart`: an accepted candidate carries its reason and model, low fit gives no candidate, and an ID that wasn't offered is rejected
+- [x] 6.3 Add the swap request and mapping to `lib/assist.dart`: a companion `fits` noul plus a `replacement` choice over option IDs, and a reason built on the device. Add `suggestSubstitute` to `lib/model.dart`. In `lib/swap.dart`, use it, record `suggestedBy` on the chosen item, and keep "No matching substitute found." and "Unable to suggest a substitute…" for no fit and for failure. Verify with new cases in `test/swap_test.dart`: an accepted candidate carries its reason and model, low fit gives no candidate, and an ID that wasn't offered is rejected
 
 ## 7. Device suite and documentation
 
