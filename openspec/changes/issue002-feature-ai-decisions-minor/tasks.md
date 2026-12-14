@@ -68,7 +68,7 @@
   - the prompt holds only the state and questions
   - valid JSON maps to a `Decision` with model `gemini-3.1-flash-lite`, a null confidence and 1/0 probabilities
   - invalid JSON, an unknown enum value or a generator error throws
-- [ ] 5.2 Activate App Check in `connectFirebase` (`lib/account.dart`) for a real project only: `AndroidPlayIntegrityProvider()` in release builds, and `AndroidDebugProvider(debugToken:)` with an optional `APP_CHECK_DEBUG_TOKEN` define otherwise. Skip it in emulator mode. Verify that `flutter analyze` is clean and the emulator branch is unchanged (`git diff` shows App Check only in the real-project branch)
+- [x] 5.2 Activate App Check in `connectFirebase` (`lib/account.dart`) for a real project only: `AndroidPlayIntegrityProvider()` in release builds, and `AndroidDebugProvider(debugToken:)` with an optional `APP_CHECK_DEBUG_TOKEN` define otherwise. Skip it in emulator mode. Verify that `flutter analyze` is clean and the emulator branch is unchanged (`git diff` shows App Check only in the real-project branch)
 
 ## 6. Interpretation and swap decisions
 
