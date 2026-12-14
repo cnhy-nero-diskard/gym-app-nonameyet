@@ -72,7 +72,7 @@
 
 ## 6. Interpretation and swap decisions
 
-- [ ] 6.1 Add `lib/assist.dart` (pure Dart). It builds a line's request:
+- [x] 6.1 Add `lib/assist.dart` (pure Dart). It builds a line's request:
   - per phrase, a companion noul and an effort / during / after choice
   - when the local name is missing, a companion noul and a choice of known names (from alias targets and gym moves)
 
