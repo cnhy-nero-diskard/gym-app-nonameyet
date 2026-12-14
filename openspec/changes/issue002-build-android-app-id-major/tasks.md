@@ -10,7 +10,7 @@
 
 ## 2. Device verification
 
-- [ ] 2.1 Uninstall the old build with `adb uninstall dev.fitnessjournal.fitness_journal`, install the new debug build, and verify that `adb shell pm list packages | grep -E "pawisdom|fitnessjournal"` lists only `package:dev.diskard.pawisdom`
+- [x] 2.1 Uninstall the old build with `adb uninstall dev.fitnessjournal.fitness_journal`, install the new debug build, and verify that `adb shell pm list packages | grep -E "pawisdom|fitnessjournal"` lists only `package:dev.diskard.pawisdom`
 - [ ] 2.2 Grant Health Connect access from the app, then open the app's privacy information from Health Connect's permission screen, and verify the app's health data privacy screen appears
 - [ ] 2.3 Sign in against Firebase project `pawisdom` with `flutter run --dart-define-from-file=firebase-client.local.json` (needs email/password sign-in turned on in the console), and verify a workout note saves and reloads
 
