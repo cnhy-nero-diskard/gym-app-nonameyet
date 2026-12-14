@@ -2,7 +2,7 @@
 
 ## 1. Fail-closed release signing
 
-- [ ] 1.1 In `android/app/build.gradle.kts`:
+- [x] 1.1 In `android/app/build.gradle.kts`:
   - read `android/key.properties`, or the file named by `PAWISDOM_KEY_PROPERTIES`
   - resolve a relative or `~/` `storeFile`
   - create the `release` signing config only when `storeFile`, `storePassword`, `keyAlias` and `keyPassword` are all set and the keystore exists
@@ -17,8 +17,8 @@
   - `flutter build apk --debug` succeeds
 
   (spec: "No signing properties", "Incomplete signing properties", "Keystore missing", "Debug build without signing")
-- [ ] 1.2 Add `key.properties`, `*.jks`, `*.keystore` and `*.p12` to the root `.gitignore`. Verify that `git check-ignore` matches `key.properties`, `android/key.properties`, `release.jks` and `android/app/release.jks` (spec: "Signing files in the working copy")
-- [ ] 1.3 Add `tool/create_release_key.sh [--dir <folder>]` (default `~/.config/pawisdom/release/`). It:
+- [x] 1.2 Add `key.properties`, `*.jks`, `*.keystore` and `*.p12` to the root `.gitignore`. Verify that `git check-ignore` matches `key.properties`, `android/key.properties`, `release.jks` and `android/app/release.jks` (spec: "Signing files in the working copy")
+- [x] 1.3 Add `tool/create_release_key.sh [--dir <folder>]` (default `~/.config/pawisdom/release/`). It:
   - reads the password twice without echoing it, and requires at least 12 characters
   - runs `keytool -genkeypair` with RSA 4096, PKCS12, alias `pawisdom`, 10,000 days and `-storepass:env`
   - writes `key.properties` at mode 600 and prints the SHA-256 and SHA-1 fingerprints and the backup steps
@@ -29,8 +29,8 @@
   - `key.properties` is mode 600
   - a second run exits non-zero and leaves both files unchanged (same checksums)
   - the output doesn't contain the password
-- [ ] 1.4 With a throwaway key from 1.3 and `PAWISDOM_KEY_PROPERTIES` pointing at it, run `flutter build apk --release`. Verify that `apksigner verify --print-certs` reports one signer whose SHA-256 matches the throwaway key and whose DN isn't `CN=Android Debug` (spec: "Release build with signing configured")
-- [ ] 1.5 Write the signing half of `docs/release.md`:
+- [x] 1.4 With a throwaway key from 1.3 and `PAWISDOM_KEY_PROPERTIES` pointing at it, run `flutter build apk --release`. Verify that `apksigner verify --print-certs` reports one signer whose SHA-256 matches the throwaway key and whose DN isn't `CN=Android Debug` (spec: "Release build with signing configured")
+- [x] 1.5 Write the signing half of `docs/release.md`:
   - creating the key with the tool
   - where the key and `key.properties` live, and `PAWISDOM_KEY_PROPERTIES`
   - backup in two places and a restore test

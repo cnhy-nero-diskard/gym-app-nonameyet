@@ -56,3 +56,8 @@ firebase-client.local.json
 # Developer benchmark's Jev key (tool/decision_benchmark.dart); the app never reads it
 typesafe.local.json
 local.properties
+# Release signing (docs/release.md); keep the keystore and key.properties out of git
+key.properties
+*.jks
+*.keystore
+*.p12
