@@ -16,7 +16,7 @@
   - a primary with no key, or one that fails, uses the fallback
   - an answer with a missing question, an unknown option or a probability outside 0–1 uses the fallback
   - two failures raise `DecisionUnavailable`
-- [ ] 3.2 Add `lib/jev.dart` with `JevDecider`:
+- [x] 3.2 Add `lib/jev.dart` with `JevDecider`:
   - It sends `POST /v1/systemone` pinned to `jev-1.14.0`, with a bearer key from an injected key source.
   - It has a 5 s per-attempt timeout and a 10 s budget, and retries 408, 429 and 5xx, connection errors and timeouts, with backoff and `retry-after-ms` / `Retry-After`.
   - It refuses `http` except on loopback.
