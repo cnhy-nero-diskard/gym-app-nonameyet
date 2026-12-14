@@ -91,7 +91,7 @@
   - It verifies the APK with `apksigner`. It requires exactly one signer, whose SHA-256 must equal `--cert` or the committed file, and it rejects `CN=Android Debug`. It checks the package with `aapt2`.
   - It unpacks the APK to a temporary folder, because deflated entries hide strings from a plain `grep`. Then it scans every entry for:
     - a Google API key (`AIza` plus 35 characters)
-    - a Firebase Android app ID (`1:<digits>:android:<16+ hex>`, which skips the emulator's `abcdef` demo ID)
+    - a Firebase Android app ID (`1:<10+ digit project number>:android:<16+ hex>`; the emulator's demo ID has a 9-digit number, and Dart packs strings back to back, so a looser pattern matches it)
     - the exact local values of `jev.apiKey` in `local.properties`, `TYPESAFE_API_KEY` in `typesafe.local.json`, and `APP_CHECK_DEBUG_TOKEN` and `FIREBASE_API_KEY` in `firebase-client.local.json`, when those files exist
   - Matches are reported by name and APK entry, never by value.
     - `--public` fails on any Firebase pattern.

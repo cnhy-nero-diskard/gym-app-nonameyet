@@ -41,7 +41,7 @@
 
 ## 2. Release check and personal/public builds
 
-- [ ] 2.1 Add `tool/check_apk.sh <apk> [--public|--personal] [--cert <sha256>]` as the design describes:
+- [x] 2.1 Add `tool/check_apk.sh <apk> [--public|--personal] [--cert <sha256>]` as the design describes:
   - signer, package and debug-DN checks against `--cert` or `android/release-certificate.sha256`
   - unpacking, then scanning for the Firebase API key and app ID patterns
   - matching the exact local values of the Jev key, the debug token and the Firebase API key, reporting the name and APK entry only
@@ -53,7 +53,7 @@
   - its output never contains any local secret value (`grep -F` for each value finds nothing)
 
   (spec: "APK signed with another certificate")
-- [ ] 2.2 Add `tool/build_release.sh personal|public [flutter args…]`:
+- [x] 2.2 Add `tool/build_release.sh personal|public [flutter args…]`:
   - `personal` requires `firebase-client.local.json` and uses it; `public` uses no defines
   - it runs the check in the matching mode
   - it copies the result to `build/release/pawisdom-<version>+<code>-<mode>.apk` with a `.sha256` file
@@ -65,8 +65,8 @@
   - `shasum -a 256 -c` accepts the checksum file
 
   (spec: "Public check on a personal build", "Public check on a build without configuration", "Build a personal release")
-- [ ] 2.3 Build a release with `--dart-define-from-file=firebase-client.local.json --dart-define=APP_CHECK_DEBUG_TOKEN=<random canary>` and the throwaway key. Verify with `tool/check_apk.sh --personal`, and a direct unpack-and-grep for the canary, that the canary is absent. If it is present, move the define read in `lib/account.dart` behind `if (!kReleaseMode)` and repeat until it is absent (spec: "Release build made with a debug token configured")
-- [ ] 2.4 Add the building, checking, installing and distribution sections of `docs/release.md`:
+- [x] 2.3 Build a release with `--dart-define-from-file=firebase-client.local.json --dart-define=APP_CHECK_DEBUG_TOKEN=<random canary>` and the throwaway key. Verify with `tool/check_apk.sh --personal`, and a direct unpack-and-grep for the canary, that the canary is absent. If it is present, move the define read in `lib/account.dart` behind `if (!kReleaseMode)` and repeat until it is absent (spec: "Release build made with a debug token configured")
+- [x] 2.4 Add the building, checking, installing and distribution sections of `docs/release.md`:
   - personal and public builds and what the check enforces
   - installing with `adb install`, and uninstalling the debug build first
   - never sharing a personal APK
