@@ -34,7 +34,7 @@
 
 ## 4. Per-account Jev key
 
-- [ ] 4.1 Add the key store to the new `lib/ai_settings.dart`:
+- [x] 4.1 Add the key store to the new `lib/ai_settings.dart`:
   - read, save and remove `typesafeApiKey` in `users/{uid}/settings/ai`, reading from the cache first and the server on a miss
   - a key source that reads only the signed-in UID's document and returns nothing when no one is signed in
   - a `maskKey` helper that shows only the last four characters
