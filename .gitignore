@@ -50,3 +50,6 @@ app.*.map.json
 # Firebase emulator output
 *-debug.log
 .firebase/
+
+# Local Firebase client config (passed with --dart-define-from-file)
+firebase-client.local.json
