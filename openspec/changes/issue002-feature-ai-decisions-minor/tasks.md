@@ -40,7 +40,7 @@
   - a `maskKey` helper that shows only the last four characters
 
   Verify with `test/ai_settings_test.dart` (key source with injected UID and reader functions, plus masking of normal and short keys)
-- [ ] 4.2 Add the AI settings screen in `lib/ai_settings.dart`, opened from an app bar action in `lib/main.dart`. It has:
+- [x] 4.2 Add the AI settings screen in `lib/ai_settings.dart`, opened from an app bar action in `lib/main.dart`. It has:
   - an obscured field
   - a Jev check before saving, with accepted, rejected and unchecked messages
   - the masked saved key, with replace and remove

@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'account.dart';
+import 'ai_settings.dart';
 import 'history.dart';
 import 'health.dart';
 import 'gym.dart';
@@ -145,6 +146,14 @@ class _JournalHomeState extends State<JournalHome> with WidgetsBindingObserver {
                 ),
               ),
             ),
+          IconButton(
+            tooltip: 'AI settings',
+            icon: const Icon(Icons.auto_awesome_outlined),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => AiSettings(uid: widget.uid)),
+            ),
+          ),
           IconButton(
             tooltip: 'Sign out',
             icon: const Icon(Icons.logout),
