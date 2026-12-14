@@ -94,7 +94,7 @@
 
 ## 4. Integration checks
 
-- [ ] 4.1 Run the required checks:
+- [x] 4.1 Run the required checks:
   - `dart format --output=none --set-exit-if-changed .`
   - `flutter analyze`
   - `flutter test`
@@ -104,8 +104,8 @@
   - `openspec validate issue002-build-release-signing-minor --strict`
 
   Verify that each one passes
-- [ ] 4.2 Run the device suite on an emulator (`firebase emulators:exec … 'bash tool/test_device.sh'`) and verify that every test passes
-- [ ] 4.3 Install the throwaway-signed personal APK from 2.2 on an emulator. Verify that it launches to the sign-in screen and logcat shows no `FATAL EXCEPTION`, `ClassNotFoundException` or `MissingPluginException` from the app. Then uninstall it. Play Integrity can't pass on an emulator, so this checks only the R8 build
+- [x] 4.2 Run the device suite on an emulator (`firebase emulators:exec … 'bash tool/test_device.sh'`) and verify that every test passes
+- [x] 4.3 Install the throwaway-signed personal APK from 2.2 on an emulator. Verify that it launches to the sign-in screen and logcat shows no `FATAL EXCEPTION`, `ClassNotFoundException` or `MissingPluginException` from the app. Then uninstall it. Play Integrity can't pass on an emulator, so this checks only the R8 build
 
 ## 5. Owner setup (each step needs the owner's explicit approval)
 
