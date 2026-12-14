@@ -11,7 +11,7 @@
 
 ## 3. Decision contract and Jev client
 
-- [ ] 3.1 Add `lib/decisions.dart` (pure Dart) with `ChoiceQuestion`, `YesNoQuestion`, `DecisionRequest`, `Decision` (answers plus `model`), `Decider`, answer validation, `FallbackDecider` and `DecisionUnavailable`. Verify with `test/decisions_test.dart` that:
+- [x] 3.1 Add `lib/decisions.dart` (pure Dart) with `ChoiceQuestion`, `YesNoQuestion`, `DecisionRequest`, `Decision` (answers plus `model`), `Decider`, answer validation, `FallbackDecider` and `DecisionUnavailable`. Verify with `test/decisions_test.dart` that:
   - a valid primary answer skips the fallback
   - a primary with no key, or one that fails, uses the fallback
   - an answer with a missing question, an unknown option or a probability outside 0–1 uses the fallback
