@@ -20,9 +20,8 @@ AI-assisted interpretation and swap suggestions only work while the owner's Mac 
   - Why not compile it into the app: release APKs will be built publicly on GitHub Actions for a planned in-app update feature. An embedded key would be readable by anyone who downloads the APK, and CI would have to hold it.
   - What this protects: TypeSafe documents only secret bearer keys and there is no backend, so the key is still on the phone when the app calls Jev. Keeping it out of the build limits it to the signed-in account.
   - Accounts without a key use the fallback.
-- The app is self-service: the owner and anyone they allow use it for themselves, each with private data.
-  - The Firebase project is chosen per build. The public APK uses `pawisdom`, so everyone who installs it keeps their notes in the owner's project, where the owner can see them. Someone who builds from source can use their own project.
-  - On `pawisdom`, the fallback runs on the Spark plan under the Gemini API's unpaid-service terms. The owner accepts this while they are the only user. Billing must be linked before anyone else uses the project, because the unpaid terms forbid sending personal information and forbid offering the app in the EEA, Switzerland or the UK.
+- Firebase follows the same rule as Backlogium's cloud poller: the `pawisdom` project serves only the owner. Anyone else uses their own Firebase project, so their notes, Gemini quota and Gemini terms are their own. Until the app can connect to a user's own project at runtime (a follow-up change), others build from source with their own `firebase-client.local.json`.
+  - On `pawisdom`, the fallback runs on the Spark plan under the Gemini API's unpaid-service terms, which the owner accepts as its only user.
 - Requests carry only the line, its phrases and the options being chosen from. Firebase AI Logic monitoring stays off.
 - The app no longer uses `MODEL_ENDPOINT` or the Node backend. `backend/` stays in the repository, unused by the app, because CI's required **Backend** check runs it. Removing it is a follow-up that must also change branch protection and the `ci-workflow` spec.
 - The device suite injects a fake decider instead of starting the loopback model fixture, so it still needs no secrets or live model.

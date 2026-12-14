@@ -102,7 +102,7 @@
   - the run command with just the Firebase define file
   - registering an App Check debug token and the optional `APP_CHECK_DEBUG_TOKEN`
   - leaving AI monitoring off, and the Spark unpaid terms
-  - one Firebase project per build: the public APK uses `pawisdom`, billing must be linked before anyone else uses it, and self-hosters build with their own config
+  - `pawisdom` is owner-only. Anyone else uses their own Firebase project, built from source with their own config until the app can connect at runtime, so their notes, Gemini quota and terms are their own.
   - what leaves the device
   - `backend/` as legacy
 
@@ -128,5 +128,6 @@
 - Under the release-build item of #2:
   - Set up Play Integrity for an app distributed outside Google Play before App Check unenforcement ends on 2027-01-21, then confirm the fallback from a release build.
   - Keep the public GitHub Actions release free of secrets other than the signing key.
-- Before anyone other than the owner uses `pawisdom`, link billing so the Gemini fallback runs under paid terms.
+- Turn off new sign-ups in `pawisdom`'s Firebase Authentication, so a public APK can't create accounts there.
+- Propose a follow-up change that lets the app connect to the user's own Firebase project at runtime (Backlogium's endpoint-and-token pattern), so public release APKs carry no Firebase config.
 - Archive the change once the PR is merged, so `model-assistance`, `workout-interpretation` and `training-guidance` are synced into `openspec/specs/`.

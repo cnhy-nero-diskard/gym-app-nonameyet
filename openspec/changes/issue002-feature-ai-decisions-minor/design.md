@@ -15,8 +15,8 @@ Constraints that shape the approach (motivation is in proposal.md):
 
 - **Owner decisions.** No hosted backend or Cloud Run. Jev is primary and Gemini 3.1 Flash-Lite through Firebase AI Logic is the fallback. AI monitoring stays off. Firebase Auth stays in Flutter. Numeric parsing stays local.
   - Each account supplies its own Jev key in the app, because release APKs will be built publicly on GitHub Actions for a planned in-app update feature.
-  - The app is self-service: the owner and anyone they allow use it for themselves.
-  - `pawisdom` stays on Spark while the owner is its only user, so the Gemini Developer API unpaid terms apply.
+  - The `pawisdom` Firebase project serves only the owner. Anyone else brings their own project, as with Backlogium's cloud poller.
+  - `pawisdom` stays on Spark, so the Gemini Developer API unpaid terms apply.
 - **Jev** (docs.typesafe.ai, read 2026-12-14):
   - `POST https://api.typesafe.ai/v1/systemone` with `Authorization: Bearer <key>`. The body is `{model, state, questions}`.
   - Question types: `choice` (1–255 named options; returns `choice`, `confidence` and `probabilities`) and `noul` (returns the probability of yes).
@@ -133,14 +133,11 @@ When both fail, `DecisionUnavailable` reaches the existing `catch`, which sets t
 ### Data leaving the device
 A request carries only the line text (or the planned exercise and movement), the phrases, and the option names and descriptions. It never carries the UID, email, rules, other lines or history. Monitoring stays off. No client API turns it on, and the README says to leave the console setting alone.
 
-### One Firebase project per build
-- The project a build is made with is the project every install of it uses. This change keeps that model.
-- **Public APK.** The CI release passes `pawisdom`'s client config, so everyone who installs it signs up in `pawisdom`.
-  - The rules keep accounts out of each other's data, but not out of the project owner's view: the owner can read every account's notes and key in the console.
-  - Accounts without a Jev key use the Gemini fallback on `pawisdom`'s Spark quota and unpaid terms.
-  - The owner accepts those terms while they are the only user. Before anyone else uses `pawisdom`, billing must be linked, which moves the fallback to paid terms with no code change. The unpaid terms forbid sending personal information and allow only paid services for apps offered in the EEA, Switzerland or the UK.
-- **Self-hosted build.** Someone who builds from source with their own `firebase-client.local.json` gets their own project: their data, their Gemini plan and terms, and their own key. They also need their own signing key and App Check registration.
-- **Runtime "bring your own Firebase project"** in the public APK is out of scope. It would need each person's project to set up Auth, Firestore, the rules, AI Logic and App Check for the owner-signed package. Whether Play Integrity can attest one signed APK to several Firebase projects is unverified.
+### Owner-only Firebase project
+- The build still chooses the project, and this change keeps that model.
+- `pawisdom` serves only the owner. Others connect their own project, so their data, keys, Gemini quota and terms never sit in `pawisdom`.
+- Until a follow-up adds an in-app "connect your Firebase project" step (Backlogium's endpoint-and-token pattern), others build from source with their own config. A release APK built with `pawisdom`'s config is for the owner's phone. Turning off new sign-ups in `pawisdom`'s Firebase Authentication stops others creating accounts there with it.
+- Other people's projects need App Check registered for the owner-signed package before their fallback works. Whether Play Integrity can attest one signed APK to several projects is unverified. Jev with their own key works regardless.
 
 ### Stored shape and provenance
 - `users/{uid}/settings/ai` holds `typesafeApiKey`. Removing the key deletes the field.
@@ -171,8 +168,8 @@ CI's required **Backend** check runs `backend/` tests. Deleting it would block e
 
 - [The key sits in plain text in Firestore and in the phone's offline cache, so anyone who gets into the account, a rooted phone, or the project owner's console can read it] → It is that account's own key and only that account uses it. Revoke it in the TypeSafe console and paste a new one. Exposure per leaked key is small: $0.042 per million input tokens and organization rate limits.
 - [A wrong key saved while offline stays unchecked] → Jev's 401 sends every decision to the fallback, previews show `via gemini-3.1-flash-lite`, and the user can enter the key again.
-- [Fallback prompts fall under the unpaid terms, which allow use for product improvement and human review] → Send only the line and its options. The owner accepts this while they are the only user, and linking billing switches to paid terms.
-- [A self-service user of the public APK without a Jev key uses the fallback on `pawisdom`'s free quota and terms, and their notes live in the owner's project] → Link billing before anyone other than the owner uses `pawisdom`. App Check limits callers to genuine installs. People who want their own project build from source with their own config.
+- [Fallback prompts fall under the unpaid terms, which allow use for product improvement and human review] → Send only the line and its options. The owner accepts this as `pawisdom`'s only user, and linking billing switches to paid terms.
+- [Someone installs a public APK built with `pawisdom`'s config and creates an account there] → Turn off new sign-ups in `pawisdom`'s Firebase Authentication. The follow-up runtime connection removes `pawisdom`'s config from public builds.
 - [App Check rejects the fallback in a sideloaded release build until Play Integrity is set up for apps outside Google Play, and unenforcing ends on 2027-01-21] → Jev still answers. Record the Play Integrity setup as a release-build dependency, and register a debug token for development.
 - [Jev's first-option bias and starting thresholds that haven't been tuned] → Keep the option order fixed, tune with the benchmark, and leave low-confidence phrases in the comment where the user can see them.
 - [Phrase splitting cuts or joins a thought badly] → `comment` keeps the full text and the user can still correct.
