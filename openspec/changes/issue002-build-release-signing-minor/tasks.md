@@ -120,7 +120,7 @@
 
 ## 6. Release verification on the owner's phone
 
-- [ ] 6.1 Run `tool/build_release.sh personal` with the real key, and verify that the check passes against the committed fingerprint
+- [x] 6.1 Run `tool/build_release.sh personal` with the real key, and verify that the check passes against the committed fingerprint
 - [ ] 6.2 Uninstall the debug build and install the release with `adb install`. Sign in as the owner and verify that the journal loads. Then try **Create an account** with a new address, and verify that the app shows an error and the console lists no new user (spec: "Owner signs in", "Someone tries to create an account")
 - [ ] 6.3 Log a full workout, force-stop the app and reopen it. Verify that the workout is still there
 - [ ] 6.4 Import an Arboleaf `.xlsx` export, restart the app, and verify that the weights are still there
