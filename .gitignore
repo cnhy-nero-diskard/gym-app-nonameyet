@@ -53,4 +53,6 @@ app.*.map.json
 
 # Local Firebase client config (passed with --dart-define-from-file)
 firebase-client.local.json
+# Developer benchmark's Jev key (tool/decision_benchmark.dart); the app never reads it
+typesafe.local.json
 local.properties

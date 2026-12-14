@@ -2,8 +2,8 @@
 
 ## 1. Dependencies and local configuration
 
-- [ ] 1.1 Add `firebase_ai: ^5.2.0` and `firebase_app_check: ^0.5.2` with `flutter pub add`, and verify that `flutter pub get` succeeds, `pubspec.lock` lists both, and `flutter build apk --debug` still builds (the Android min SDK must be at least 24)
-- [ ] 1.2 Add `typesafe.local.json`, the benchmark's key file, under the local-config entry in `.gitignore`. The app never reads it. Verify with `git check-ignore typesafe.local.json`
+- [x] 1.1 Add `firebase_ai: ^5.2.0` and `firebase_app_check: ^0.5.2` with `flutter pub add`, and verify that `flutter pub get` succeeds, `pubspec.lock` lists both, and `flutter build apk --debug` still builds (the Android min SDK must be at least 24)
+- [x] 1.2 Add `typesafe.local.json`, the benchmark's key file, under the local-config entry in `.gitignore`. The app never reads it. Verify with `git check-ignore typesafe.local.json`
 
 ## 2. Local phrase splitting
 
