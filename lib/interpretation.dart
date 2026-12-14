@@ -382,3 +382,19 @@ List<Json> manualActivities(String text, {int? usualWarmup}) {
   }
   return matches;
 }
+
+const maxObservationPhrases = 6;
+const maxPhraseLength = 160;
+final _phraseBreak = RegExp(
+  r'[,;()\[\]]|\.(?!\d)|\b(?:but|though|although|then)\b',
+  caseSensitive: false,
+);
+
+/// Splits a line's comment into the verbatim phrases a model may classify.
+List<String> observationPhrases(String comment) => [
+  for (final part in comment.split(_phraseBreak))
+    if (part.trim().isNotEmpty)
+      part.trim().length > maxPhraseLength
+          ? part.trim().substring(0, maxPhraseLength).trim()
+          : part.trim(),
+].take(maxObservationPhrases).toList();

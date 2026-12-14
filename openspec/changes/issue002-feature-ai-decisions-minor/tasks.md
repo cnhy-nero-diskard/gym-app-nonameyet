@@ -7,7 +7,7 @@
 
 ## 2. Local phrase splitting
 
-- [ ] 2.1 Add `observationPhrases` to `lib/interpretation.dart`. It strips surrounding brackets, splits on `,` `;`, a sentence-ending `.` and `but` / `though` / `although` / `then`, keeps `and` and decimals intact, and returns at most 6 phrases of at most 160 characters. Verify with a new `test/observations_test.dart` that covers `(painful but no lingering aches)`, `(easy)`, `(nowhere close to 1 rep with 20kg)`, `heavy and slow`, `2.5kg jump, felt fine`, an empty comment and the limits
+- [x] 2.1 Add `observationPhrases` to `lib/interpretation.dart`. It strips surrounding brackets, splits on `,` `;`, a sentence-ending `.` and `but` / `though` / `although` / `then`, keeps `and` and decimals intact, and returns at most 6 phrases of at most 160 characters. Verify with a new `test/observations_test.dart` that covers `(painful but no lingering aches)`, `(easy)`, `(nowhere close to 1 rep with 20kg)`, `heavy and slow`, `2.5kg jump, felt fine`, an empty comment and the limits
 
 ## 3. Decision contract and Jev client
 
