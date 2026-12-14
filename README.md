@@ -78,7 +78,7 @@ It never carries your account ID, email, other notes, history or saved rules. Th
 
 **Legacy backend.** `backend/` is the earlier Node service. It called Ollama at `OLLAMA_URL`, and the app reached it through the `MODEL_ENDPOINT` Dart define. The app no longer uses either. The service stays only because CI's required **Backend** check runs its tests, and a follow-up will remove it.
 
-**Benchmark.** The last measurement used the legacy backend with Ollama's `qwen2.5:1.5b` on the development Mac. The first representative note took 2.00 s and the next two took 0.49 s and 0.44 s. All three exercise names matched after case normalization. One of three contextual reviews put "no lingering aches" in the during-exercise observation; splitting comments into phrases on the device now addresses that. The run used 310 input and 129 output tokens and cost $0.
+**Benchmark.** To measure the three representative notes against Jev, save `{"TYPESAFE_API_KEY": "…"}` as `typesafe.local.json` in the repository root and run `dart run tool/decision_benchmark.dart`. It prints each note's latency, accepted context, answering model and input tokens. The last measurement used the legacy backend with Ollama's `qwen2.5:1.5b` on the development Mac. The first representative note took 2.00 s and the next two took 0.49 s and 0.44 s. All three exercise names matched after case normalization. One of three contextual reviews put "no lingering aches" in the during-exercise observation; splitting comments into phrases on the device now addresses that. The run used 310 input and 129 output tokens and cost $0.
 
 ## Device checks
 
