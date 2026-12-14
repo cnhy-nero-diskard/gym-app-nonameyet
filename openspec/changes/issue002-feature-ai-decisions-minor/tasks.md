@@ -94,7 +94,7 @@
 
 ## 7. Device suite and documentation
 
-- [ ] 7.1 Make `integration_test/pending_review_test.dart` inject a fake decider. Delete `tool/device_model_fixture.mjs`, and reduce `tool/test_device.sh` to running the suite. Verify with `bash -n tool/test_device.sh`, `flutter analyze` (integration tests included) and `git grep -n "device_model_fixture\|8787" -- tool integration_test` returning nothing
+- [x] 7.1 Make `integration_test/pending_review_test.dart` inject a fake decider. Delete `tool/device_model_fixture.mjs`, and reduce `tool/test_device.sh` to running the suite. Verify with `bash -n tool/test_device.sh`, `flutter analyze` (integration tests included) and `git grep -n "device_model_fixture\|8787" -- tool integration_test` returning nothing
 - [ ] 7.2 Rewrite the README's "Model-assisted review" section to cover:
   - Jev as primary with the pinned model, and Gemini 3.1 Flash-Lite as the fallback, with the reason for the choice
   - each account pasting its own key in AI settings, and no key in any build (a public CI release passes only the Firebase client config and the signing key)
