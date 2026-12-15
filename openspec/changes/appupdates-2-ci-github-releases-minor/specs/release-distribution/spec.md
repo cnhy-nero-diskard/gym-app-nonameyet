@@ -3,10 +3,10 @@
 ## ADDED Requirements
 
 ### Requirement: Eligible stable tags
-Publication SHALL require owner approval, runtime connection support, a stable vMAJOR.MINOR.PATCH tag reachable from main, and a version and Android version code higher than the previous public release.
+Publication SHALL require owner approval, runtime connection support, a stable vMAJOR.MINOR.PATCH tag reachable from main, and a version and Android version code higher than the previous public release. The code SHALL also exceed every code issued to a private personal, bridge or repair build.
 
 #### Scenario: Ineligible revision
-- **WHEN** a tag is a prerelease, points outside main history, lacks runtime setup or reuses a published version or code
+- **WHEN** a tag is a prerelease, points outside main history, lacks runtime setup, reuses a published version or code, or carries a code at or below the private high-water mark
 - **THEN** no public release is created
 
 ### Requirement: Complete public release

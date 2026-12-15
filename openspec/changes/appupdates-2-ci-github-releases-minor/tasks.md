@@ -2,8 +2,8 @@
 
 ## 1. Release eligibility
 
-- [ ] 1.1 Implement tag, ancestry, runtime support and version checks. Test annotated tags, off-main commits, outdated builds, prereleases, reused codes and unavailable history with fixtures.
-- [ ] 1.2 Document version allocation, tag protections and owner approval in docs/release.md. Walk through the first release against the migration build code.
+- [ ] 1.1 Implement tag, ancestry, runtime support and version checks. Test annotated tags, off-main commits, outdated builds, prereleases, reused codes, codes equal to or below the private high-water mark, a missing mark and unavailable history with fixtures.
+- [ ] 1.2 Document version allocation against the private high-water mark, tag protections and owner approval in docs/release.md. Walk through the first release against the bridge code and a repair bridge code.
 
 ## 2. Isolated signing
 
