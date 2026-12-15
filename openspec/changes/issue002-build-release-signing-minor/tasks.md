@@ -110,12 +110,14 @@
 ## 5. Owner setup (each step needs the owner's explicit approval)
 
 - [ ] 5.1 The owner runs `tool/create_release_key.sh`, stores both backups, and tests a restore by running `tool/build_release.sh personal` with `PAWISDOM_KEY_PROPERTIES` pointing at the restored copy. Then commit `android/release-certificate.sha256`. Verify that `keytool -list -v` on the real keystore prints the same SHA-256 as the committed file (spec: "Signing continuity")
-- [ ] 5.2 The owner sets up Play Integrity for `pawisdom`:
+- [x] 5.2 The owner sets up Play Integrity for `pawisdom`:
   - add the release SHA-256 to `dev.diskard.pawisdom`
   - register Play Integrity in App Check with the outside-Google-Play preset
   - enable the Play Integrity API in the Cloud console
 
   Verify that `firebase apps:android:sha:list` shows the fingerprint and App Check → Apps shows Play Integrity registered
+
+  Done 2026-12-15: `sha:list` shows only the release SHA-256 (42A7…9ED7). The owner registered Play Integrity in App Check without PLAY_RECOGNIZED or LICENSED and with MEETS_DEVICE_INTEGRITY as the minimum, and enabled the Play Integrity API.
 - [ ] 5.3 The owner turns off account creation in `pawisdom`, deletes every account other than their own, and deletes unused App Check debug tokens. Verify in the console that the user list holds only the owner and the sign-up setting is off
 
 ## 6. Release verification on the owner's phone
