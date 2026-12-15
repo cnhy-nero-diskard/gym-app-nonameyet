@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:firebase_ai/firebase_ai.dart';
 
 import 'decisions.dart';
+import 'connection/services.dart';
 
 /// The fallback model, through Firebase AI Logic (Gemini Developer API).
 const geminiModel = 'gemini-3.1-flash-lite';
@@ -18,7 +19,7 @@ const geminiInstruction =
 typedef Generate = Future<String?> Function(String prompt, Schema schema);
 
 Future<String?> _firebaseGenerate(String prompt, Schema schema) async {
-  final model = FirebaseAI.googleAI().generativeModel(
+  final model = services.ai.generativeModel(
     model: geminiModel,
     systemInstruction: Content.system(geminiInstruction),
     generationConfig: GenerationConfig(

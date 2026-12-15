@@ -1,6 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:pawisdom/account.dart';
+import 'package:pawisdom/connection/services.dart';
 import 'package:pawisdom/ai_settings.dart';
 import 'package:pawisdom/jev.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,7 +12,7 @@ void main() {
   testWidgets('saves, masks, rejects and removes an account Jev key', (
     t,
   ) async {
-    await connectFirebase();
+    await connectEmulators();
     final owner = (await FirebaseAuth.instance.signInAnonymously()).user!;
     var check = KeyCheck.accepted;
     final checked = <String>[];

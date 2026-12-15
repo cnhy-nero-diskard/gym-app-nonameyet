@@ -13,6 +13,7 @@ import 'swap.dart';
 import 'plan_panel.dart';
 import 'rest_timer.dart';
 import 'training_context.dart';
+import 'connection/services.dart';
 
 class LiveNote extends StatefulWidget {
   const LiveNote({super.key, required this.store});
@@ -347,7 +348,7 @@ class _LiveNoteState extends State<LiveNote> {
     unawaited(
       RestTimer.clear(widget.store.owner.id, sessionId).catchError(showProblem),
     );
-    final batch = FirebaseFirestore.instance.batch();
+    final batch = services.firestore.batch();
     batch.set(widget.store.sessions.doc(sessionId), {
       ...draft,
       'annotations': annotations,

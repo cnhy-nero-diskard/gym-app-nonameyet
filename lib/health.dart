@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'interpretation.dart';
 import 'journal_store.dart';
+import 'connection/services.dart';
 
 String connectedId(String origin, String sourceId) =>
     'health_${base64Url.encode(utf8.encode(jsonEncode([origin, sourceId]))).replaceAll('=', '')}';
@@ -123,7 +124,7 @@ class ConnectedWorkouts extends ChangeNotifier {
   Future<void> save(Json row, int version) async {
     final ref = store.sessions.doc(connectedId(row['origin'], row['sourceId']));
     final samples = List<Map>.from(row['samples'] ?? []);
-    await FirebaseFirestore.instance.runTransaction((t) async {
+    await services.firestore.runTransaction((t) async {
       final current = (await t.get(ref)).data() ?? {};
       if (current['removed'] == true ||
           closed ||
@@ -176,7 +177,7 @@ class ConnectedWorkouts extends ChangeNotifier {
 
 Future<void> removeConnected(JournalStore store, String id) async {
   final ref = store.sessions.doc(id);
-  await FirebaseFirestore.instance.runTransaction((t) async {
+  await services.firestore.runTransaction((t) async {
     final data = (await t.get(ref)).data();
     if (data == null) return;
     for (var i = 0; i < (data['chunks'] as int? ?? 0); i++) {

@@ -1,6 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:pawisdom/account.dart';
+import 'package:pawisdom/connection/services.dart';
 import 'package:pawisdom/decisions.dart';
 import 'package:pawisdom/interpretation.dart';
 import 'package:pawisdom/journal_store.dart';
@@ -28,7 +28,7 @@ void main() {
   testWidgets(
     'resumes an offline finished interpretation when the journal reopens',
     (t) async {
-      await connectFirebase();
+      await connectEmulators();
       final user = (await FirebaseAuth.instance.signInAnonymously()).user!;
       final store = JournalStore(user.uid);
       final session = store.sessions.doc();

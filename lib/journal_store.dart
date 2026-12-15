@@ -1,10 +1,12 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'connection/services.dart';
+
 typedef Fields = Map<String, dynamic>;
 
 class JournalStore {
   JournalStore(String uid)
-    : owner = FirebaseFirestore.instance.collection('users').doc(uid);
+    : owner = services.firestore.collection('users').doc(uid);
 
   final DocumentReference<Fields> owner;
   DocumentReference<Fields> get draft => owner.collection('state').doc('draft');

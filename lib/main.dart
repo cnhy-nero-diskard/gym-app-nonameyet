@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'account.dart';
 import 'ai_settings.dart';
+import 'connection/services.dart';
+import 'connection/startup.dart';
 import 'history.dart';
 import 'health.dart';
 import 'gym.dart';
@@ -14,55 +16,81 @@ import 'live_note.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(WorkoutJournal(connection: connectFirebase()));
+  runApp(const WorkoutJournal());
 }
 
 class WorkoutJournal extends StatelessWidget {
-  const WorkoutJournal({super.key, required this.connection});
-  final Future<void> connection;
+  const WorkoutJournal({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final compiled = compiledConfig;
     return MaterialApp(
       title: 'Pawisdom',
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff285c49)),
       ),
-      home: FutureBuilder<void>(
-        future: connection,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return const Scaffold(
-              body: SafeArea(
-                child: Center(
-                  child: Text(
-                    'Firebase configuration is unavailable. Check the project settings for this build.',
-                  ),
+      // Emulator mode is resolved before any saved configuration.
+      home: useEmulators
+          ? Connecting(connection: connectEmulators())
+          : compiled != null
+          ? Connecting(connection: connectProject(compiled))
+          : Startup(journal: (_) => const AuthGate()),
+    );
+  }
+}
+
+/// Starts a fixed configuration: the emulators, or a personal build's own.
+class Connecting extends StatelessWidget {
+  const Connecting({super.key, required this.connection});
+  final Future<void> connection;
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<void>(
+      future: connection,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Scaffold(
+            body: SafeArea(
+              child: Center(
+                child: Text(
+                  'Firebase configuration is unavailable. Check the project settings for this build.',
                 ),
               ),
-            );
-          }
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Scaffold(
-              body: Center(child: CircularProgressIndicator()),
-            );
-          }
-          return StreamBuilder<User?>(
-            stream: FirebaseAuth.instance.authStateChanges(),
-            builder: (context, auth) {
-              if (auth.connectionState == ConnectionState.waiting) {
-                return const Scaffold(
-                  body: Center(child: CircularProgressIndicator()),
-                );
-              }
-              final user = auth.data;
-              return user == null
-                  ? const SignIn()
-                  : JournalHome(key: ValueKey(user.uid), uid: user.uid);
-            },
+            ),
           );
-        },
-      ),
+        }
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        return const AuthGate();
+      },
+    );
+  }
+}
+
+/// Journal sign-in is separate from setup: each project has its own accounts.
+class AuthGate extends StatelessWidget {
+  const AuthGate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<User?>(
+      stream: services.auth.authStateChanges(),
+      builder: (context, auth) {
+        if (auth.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        final user = auth.data;
+        return user == null
+            ? const SignIn()
+            : JournalHome(key: ValueKey(user.uid), uid: user.uid);
+      },
     );
   }
 }
@@ -159,7 +187,7 @@ class _JournalHomeState extends State<JournalHome> with WidgetsBindingObserver {
             icon: const Icon(Icons.logout),
             onPressed: () async {
               await RestTimer.clear(widget.uid, '');
-              await FirebaseAuth.instance.signOut();
+              await services.auth.signOut();
             },
           ),
         ],

@@ -1,6 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:pawisdom/account.dart';
+import 'package:pawisdom/connection/services.dart';
 import 'package:pawisdom/journal_store.dart';
 import 'package:pawisdom/main.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,7 +12,7 @@ void main() {
   testWidgets(
     'import, choose a station, rest, log actual sets and revisit recovery',
     (t) async {
-      await connectFirebase();
+      await connectEmulators();
       final user = (await FirebaseAuth.instance.signInAnonymously()).user!;
       final store = JournalStore(user.uid);
       await store.owner.collection('settings').doc('gym').set({

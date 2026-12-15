@@ -10,6 +10,7 @@ import 'review.dart';
 import 'model.dart';
 import 'history_progress.dart';
 import 'health.dart';
+import 'connection/services.dart';
 
 String dateLabel(dynamic timestamp) {
   if (timestamp is! Timestamp) return 'Undated';
@@ -195,7 +196,7 @@ class SessionDetail extends StatelessWidget {
         if (!context.mounted) return;
         final result = await correctAnnotation(context, fresh);
         if (result == null) return;
-        final batch = FirebaseFirestore.instance.batch();
+        final batch = services.firestore.batch();
         batch.update(store.sessions.doc(id), {
           'annotations.${line['id']}': {
             ...entry,

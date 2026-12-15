@@ -1,18 +1,18 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'jev.dart';
+import 'connection/services.dart';
 
 /// The field in `users/{uid}/settings/ai` that holds the account's Jev key.
 const jevKeyField = 'typesafeApiKey';
 
-DocumentReference<Map<String, dynamic>> aiSettings(String uid) =>
-    FirebaseFirestore.instance
-        .collection('users')
-        .doc(uid)
-        .collection('settings')
-        .doc('ai');
+DocumentReference<Map<String, dynamic>> aiSettings(String uid) => services
+    .firestore
+    .collection('users')
+    .doc(uid)
+    .collection('settings')
+    .doc('ai');
 
 /// Reads [uid]'s Jev key from the cache first and the server on a miss.
 Future<String?> readJevKey(String uid) async {
@@ -39,7 +39,7 @@ KeySource accountKeySource({
   String? Function()? currentUid,
   Future<String?> Function(String uid)? read,
 }) {
-  final uid = currentUid ?? () => FirebaseAuth.instance.currentUser?.uid;
+  final uid = currentUid ?? () => services.auth.currentUser?.uid;
   final reader = read ?? readJevKey;
   return () async {
     final current = uid();

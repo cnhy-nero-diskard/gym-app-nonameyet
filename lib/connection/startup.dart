@@ -1,0 +1,163 @@
+import 'package:firebase_core/firebase_core.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'config.dart';
+import 'platform.dart';
+import 'record.dart';
+import 'services.dart';
+import 'setup.dart';
+
+Future<SavedRecord> _loadDevice() async => (await deviceStore()).load();
+Future<void> _saveDevice(ConnectionRecord record) async =>
+    (await deviceStore()).save(record);
+
+/// Decides what a launch shows from the saved connection record.
+///
+/// Firebase is touched only for a connected record: every other phase renders
+/// before any Firebase singleton exists, so a failed initialization can't
+/// poison a later attempt.
+class Startup extends StatefulWidget {
+  const Startup({
+    super.key,
+    required this.journal,
+    this.load = _loadDevice,
+    this.save = _saveDevice,
+    this.connect = connectProject,
+    this.pickFile = pickConfigurationFile,
+  });
+
+  /// What a connected launch shows: sign-in, then the journal.
+  final WidgetBuilder journal;
+  final Future<SavedRecord> Function() load;
+  final Future<void> Function(ConnectionRecord record) save;
+  final Future<void> Function(ClientConfig config) connect;
+  final PickFile pickFile;
+
+  @override
+  State<Startup> createState() => _StartupState();
+}
+
+enum _Stage { loading, setup, connecting, ready, failed, unreadable, blocked }
+
+class _StartupState extends State<Startup> {
+  _Stage stage = _Stage.loading;
+  ConnectionRecord? record;
+  String? failure;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final SavedRecord saved;
+    try {
+      saved = await widget.load();
+    } catch (_) {
+      if (mounted) setState(() => stage = _Stage.unreadable);
+      return;
+    }
+    if (!mounted) return;
+    switch (saved) {
+      case NoRecord():
+        setState(() => stage = _Stage.setup);
+      case Unreadable():
+        setState(() => stage = _Stage.unreadable);
+      case Saved(:final record):
+        this.record = record;
+        switch (record.phase) {
+          case ConnectionPhase.connected:
+            await _connect();
+          case ConnectionPhase.disconnected:
+            setState(() => stage = _Stage.setup);
+          case ConnectionPhase.migrating || ConnectionPhase.disconnecting:
+            setState(() => stage = _Stage.blocked);
+        }
+    }
+  }
+
+  Future<void> _confirmed(ClientConfig config) async {
+    final next = ConnectionRecord.connect(record, config);
+    await widget.save(next);
+    if (!mounted) return;
+    record = next;
+    await _connect();
+  }
+
+  Future<void> _connect() async {
+    setState(() {
+      stage = _Stage.connecting;
+      failure = null;
+    });
+    try {
+      await widget.connect(record!.config!);
+      if (mounted) setState(() => stage = _Stage.ready);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        stage = _Stage.failed;
+        failure = switch (e) {
+          OptionsMismatch() => '$e Close and reopen Pawisdom.',
+          FirebaseException(:final code) => 'Firebase reported: $code.',
+          _ => 'Check your connection and try again.',
+        };
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return switch (stage) {
+      _Stage.loading || _Stage.connecting => const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      ),
+      _Stage.setup => Setup(
+        pickFile: widget.pickFile,
+        onConfirmed: _confirmed,
+        notice: record?.phase == ConnectionPhase.disconnected
+            ? 'Pawisdom is disconnected. Connect a Firebase project to continue.'
+            : null,
+      ),
+      _Stage.ready => widget.journal(context),
+      _Stage.failed => _Message(
+        title: 'Could not connect to ${record!.config!.projectId}',
+        body: failure!,
+        action: FilledButton(onPressed: _connect, child: const Text('Retry')),
+      ),
+      _Stage.unreadable => const _Message(
+        title: 'Connection settings are unreadable',
+        body:
+            'Pawisdom could not read its saved Firebase connection, so it '
+            'did not open any project. Your journal data was not changed.',
+      ),
+      _Stage.blocked => const _Message(
+        title: 'Pawisdom needs an update',
+        body:
+            'This installation is midway through a step this version cannot '
+            'finish. Install the latest Pawisdom build to continue.',
+      ),
+    };
+  }
+}
+
+class _Message extends StatelessWidget {
+  const _Message({required this.title, required this.body, this.action});
+  final String title;
+  final String body;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Pawisdom')),
+    body: ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        Text(title, style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 8),
+        Text(body),
+        if (action != null) ...[const SizedBox(height: 24), action!],
+      ],
+    ),
+  );
+}
