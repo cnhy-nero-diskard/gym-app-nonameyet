@@ -142,7 +142,7 @@ Never attach a personal APK to a GitHub release, issue or pull request, or share
 ## Distribution
 
 - **Now: personal builds only.** They go straight to the owner's own devices.
-- **Public releases wait for the runtime Firebase connection.** Until the app can connect to a Firebase project its user supplies, a public APK either can't do anything or would point at someone's personal project. That feature is a separate change. Public releases also need:
+- **Public releases wait for the runtime Firebase connection.** Until the app can connect to a Firebase project its user supplies, a public APK either can't do anything or would point at someone's personal project. That feature is tracked in [#17](https://github.com/cnhy-nero-diskard/pawisdom/issues/17). Public releases also need:
   - **A GitHub Actions release workflow.** It runs on `v*.*.*` tags reachable from `main`, in a protected `release` environment that only the owner can approve. That environment holds only the base64 keystore and the `key.properties` values. The job:
     1. writes `key.properties` under `$RUNNER_TEMP` and sets `PAWISDOM_KEY_PROPERTIES`
     2. runs `tool/build_release.sh public` with the version derived from the tag

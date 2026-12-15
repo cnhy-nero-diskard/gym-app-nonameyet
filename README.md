@@ -77,7 +77,7 @@ Firebase AI Logic requires App Check:
 
 **Terms and monitoring.** Leave Firebase AI Logic monitoring off in the console. The app never turns it on. On `pawisdom`, the fallback runs on the Spark plan under the Gemini API's unpaid-service terms, which allow prompts to be used for product improvement and human review. The owner accepts this as the project's only user.
 
-**Owner-only project.** `pawisdom` is owner-only, and sign-ups are turned off once the owner's account exists. Anyone else uses their own Firebase project and signing key, building from source with their own config until the app can connect to a project at runtime. Their notes, Gemini quota and terms are then their own. Personal builds carry their project's client config, so they are installed only on their owner's devices and never published ([docs/release.md](docs/release.md#distribution)).
+**Owner-only project.** `pawisdom` is owner-only, and sign-ups are turned off once the owner's account exists. Anyone else uses their own Firebase project and signing key, building from source with their own config until the app can connect to a project at runtime ([#17](https://github.com/cnhy-nero-diskard/pawisdom/issues/17)). Their notes, Gemini quota and terms are then their own. Personal builds carry their project's client config, so they are installed only on their owner's devices and never published ([docs/release.md](docs/release.md#distribution)).
 
 **What leaves the device.** A request carries only:
 
