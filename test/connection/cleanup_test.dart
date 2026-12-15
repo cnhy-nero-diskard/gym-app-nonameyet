@@ -70,10 +70,10 @@ void main() {
   setUp(() => dir = Directory.systemTemp.createTempSync('cleanup'));
   tearDown(() => dir.deleteSync(recursive: true));
 
-  final disconnecting = ConnectionRecord.migrate(
+  final disconnecting = ConnectionRecord.connect(
     null,
     fixtureConfig,
-  ).completeMigration().beginDisconnect();
+  ).markJournalOpened().beginDisconnect();
 
   test('clears persistence, sign-in and local state, then restarts', () async {
     final device = Device(dir);
@@ -81,7 +81,7 @@ void main() {
     final record = await device.launchUntilSettled();
     expect(record.phase, ConnectionPhase.disconnected);
     expect(record.config, isNull);
-    expect(record.importedCompiled, isTrue);
+    expect(record.importedCompiled, isFalse);
     expect(device.persistence, isFalse);
     expect(device.signedIn, isFalse);
     expect(device.localState, {'${otherConfig.projectId}/uid'});
@@ -107,7 +107,7 @@ void main() {
         final record = await device.launchUntilSettled();
         expect(device.killAt, isNull, reason: 'the step was reached');
         expect(record.phase, ConnectionPhase.disconnected);
-        expect(record.importedCompiled, isTrue);
+        expect(record.importedCompiled, isFalse);
         expect(device.persistence, isFalse);
         expect(device.signedIn, isFalse);
         expect(device.localState, {'${otherConfig.projectId}/uid'});
@@ -136,4 +136,28 @@ void main() {
     expect(device.persistence, isTrue);
     expect(device.signedIn, isTrue);
   });
+
+  test(
+    'an old disconnecting record recovers without clearing uncertain cache',
+    () async {
+      final device = Device(dir);
+      final legacy = ConnectionRecord.fromJson(
+        Map<String, Object?>.from(disconnecting.toJson())
+          ..remove('persistenceSafetyEstablished')
+          ..remove('journalOpened'),
+      );
+      await expectLater(
+        finishDisconnect(legacy, device.steps()),
+        throwsA(isA<PersistenceRecoveryRequired>()),
+      );
+      expect(device.processes, [[]], reason: 'Firebase was never initialized');
+      expect(device.persistence, isTrue);
+      expect(device.signedIn, isTrue);
+
+      final recovered = legacy.recoverInterruptedDisconnect();
+      expect(recovered.phase, ConnectionPhase.connected);
+      expect(recovered.config, fixtureConfig);
+      expect(recovered.persistenceSafetyEstablished, isFalse);
+    },
+  );
 }

@@ -227,8 +227,13 @@ class _JournalHomeState extends State<JournalHome> with WidgetsBindingObserver {
             tooltip: 'Sign out',
             icon: const Icon(Icons.logout),
             onPressed: () async {
+              final session = ConnectionScope.maybeOf(context);
+              if (session == null) {
+                await services.auth.signOut();
+              } else if (!await session.signOut(services.auth.signOut)) {
+                return;
+              }
               await RestTimer.clear(store.localKey, '');
-              await services.auth.signOut();
             },
           ),
         ],

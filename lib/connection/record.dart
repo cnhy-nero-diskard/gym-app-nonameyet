@@ -18,7 +18,13 @@ class PhaseError extends StateError {
 /// The installation's saved connection, kept in private storage that is
 /// excluded from backup and replaced atomically on every transition.
 class ConnectionRecord {
-  const ConnectionRecord._(this.phase, this.config, this.importedCompiled);
+  const ConnectionRecord._(
+    this.phase,
+    this.config,
+    this.importedCompiled,
+    this.persistenceSafetyEstablished,
+    this.journalOpened,
+  );
 
   static const version = 1;
 
@@ -30,6 +36,14 @@ class ConnectionRecord {
   /// Whether a private build ever imported its compiled configuration. A
   /// bridge never imports it a second time, including after disconnect.
   final bool importedCompiled;
+
+  /// Whether the app can prove that clearing Firestore persistence cannot
+  /// discard another signed-out account's queued writes.
+  final bool persistenceSafetyEstablished;
+
+  /// Whether this connection has opened the journal. A new setup that fails
+  /// before this point can be abandoned without touching Firestore.
+  final bool journalOpened;
 
   /// A project confirmed in setup, on a fresh install or after disconnect.
   static ConnectionRecord connect(
@@ -43,6 +57,8 @@ class ConnectionRecord {
       ConnectionPhase.connected,
       config,
       current?.importedCompiled ?? false,
+      true,
+      false,
     );
   }
 
@@ -56,7 +72,13 @@ class ConnectionRecord {
             current.importedCompiled)) {
       throw PhaseError(current.phase, 'migrating');
     }
-    return ConnectionRecord._(ConnectionPhase.migrating, compiled, true);
+    return ConnectionRecord._(
+      ConnectionPhase.migrating,
+      compiled,
+      true,
+      false,
+      true,
+    );
   }
 
   /// Legacy state is scoped and its pending writes have synced.
@@ -64,7 +86,59 @@ class ConnectionRecord {
     if (phase != ConnectionPhase.migrating) {
       throw PhaseError(phase, 'connected');
     }
-    return ConnectionRecord._(ConnectionPhase.connected, config, true);
+    return ConnectionRecord._(
+      ConnectionPhase.connected,
+      config,
+      true,
+      persistenceSafetyEstablished,
+      true,
+    );
+  }
+
+  /// The journal can render only after this fact is durable.
+  ConnectionRecord markJournalOpened() {
+    if (phase != ConnectionPhase.connected) {
+      throw PhaseError(phase, 'journal opened');
+    }
+    return ConnectionRecord._(
+      phase,
+      config,
+      importedCompiled,
+      persistenceSafetyEstablished,
+      true,
+    );
+  }
+
+  /// Drops a fresh setup that never opened Firestore. No persistence is
+  /// cleared, because this setup has no journal data to remove.
+  ConnectionRecord abandonUnopened() {
+    if (phase != ConnectionPhase.connected ||
+        !persistenceSafetyEstablished ||
+        journalOpened) {
+      throw PhaseError(phase, 'abandoned');
+    }
+    return ConnectionRecord._(
+      ConnectionPhase.disconnected,
+      null,
+      importedCompiled,
+      true,
+      false,
+    );
+  }
+
+  /// Reopens an older interrupted cleanup without clearing uncertain cache.
+  ConnectionRecord recoverInterruptedDisconnect() {
+    if (phase != ConnectionPhase.disconnecting ||
+        persistenceSafetyEstablished) {
+      throw PhaseError(phase, 'recovered connected');
+    }
+    return ConnectionRecord._(
+      ConnectionPhase.connected,
+      config,
+      importedCompiled,
+      false,
+      true,
+    );
   }
 
   /// Every writer is stopped and no write is pending.
@@ -72,10 +146,18 @@ class ConnectionRecord {
     if (phase != ConnectionPhase.connected) {
       throw PhaseError(phase, 'disconnecting');
     }
+    if (!persistenceSafetyEstablished) {
+      throw PhaseError(phase, 'disconnecting with uncertain persistence');
+    }
+    if (!journalOpened) {
+      throw PhaseError(phase, 'disconnecting before the journal opened');
+    }
     return ConnectionRecord._(
       ConnectionPhase.disconnecting,
       config,
       importedCompiled,
+      persistenceSafetyEstablished,
+      journalOpened,
     );
   }
 
@@ -84,10 +166,15 @@ class ConnectionRecord {
     if (phase != ConnectionPhase.disconnecting) {
       throw PhaseError(phase, 'disconnected');
     }
+    if (!persistenceSafetyEstablished) {
+      throw PhaseError(phase, 'disconnected with uncertain persistence');
+    }
     return ConnectionRecord._(
       ConnectionPhase.disconnected,
       null,
       importedCompiled,
+      true,
+      false,
     );
   }
 
@@ -96,6 +183,8 @@ class ConnectionRecord {
     'phase': phase.name,
     if (config != null) 'config': config!.toJson(),
     'importedCompiled': importedCompiled,
+    'persistenceSafetyEstablished': persistenceSafetyEstablished,
+    'journalOpened': journalOpened,
   };
 
   /// Reads a saved record. Throws [FormatException] or [ConfigProblem] for
@@ -111,6 +200,16 @@ class ConnectionRecord {
     if (phase == null || imported is! bool) {
       throw const FormatException('Incomplete connection record');
     }
+    final safety = json['persistenceSafetyEstablished'];
+    final opened = json['journalOpened'];
+    if ((json.containsKey('persistenceSafetyEstablished') && safety is! bool) ||
+        (json.containsKey('journalOpened') && opened is! bool)) {
+      throw const FormatException('Invalid connection safety state');
+    }
+    // Records written before these fields existed cannot prove the cache is
+    // safe to clear, and must be treated as an established journal.
+    final safetyEstablished = safety == true;
+    final journalOpened = !safetyEstablished || opened != false;
     final hasConfig = json.containsKey('config');
     if (hasConfig == (phase == ConnectionPhase.disconnected)) {
       throw const FormatException('Inconsistent connection record');
@@ -119,6 +218,8 @@ class ConnectionRecord {
       phase,
       hasConfig ? ClientConfig.fromJson(json['config']) : null,
       imported,
+      safetyEstablished,
+      journalOpened,
     );
   }
 
@@ -127,10 +228,18 @@ class ConnectionRecord {
       other is ConnectionRecord &&
       other.phase == phase &&
       other.config == config &&
-      other.importedCompiled == importedCompiled;
+      other.importedCompiled == importedCompiled &&
+      other.persistenceSafetyEstablished == persistenceSafetyEstablished &&
+      other.journalOpened == journalOpened;
 
   @override
-  int get hashCode => Object.hash(phase, config, importedCompiled);
+  int get hashCode => Object.hash(
+    phase,
+    config,
+    importedCompiled,
+    persistenceSafetyEstablished,
+    journalOpened,
+  );
 
   @override
   String toString() => 'ConnectionRecord(${phase.name})';

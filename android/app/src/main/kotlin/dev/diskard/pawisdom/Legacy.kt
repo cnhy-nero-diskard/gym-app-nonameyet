@@ -6,6 +6,14 @@ import android.content.SharedPreferences
 import android.os.Build
 import java.io.File
 
+internal class PreferencePersistenceException : IllegalStateException(
+    "Could not durably save device settings",
+)
+
+internal fun persistPreferences(edit: SharedPreferences.Editor) {
+    if (!edit.commit()) throw PreferencePersistenceException()
+}
+
 /**
  * State a personal build left on the device: Firebase Auth or Firestore persistence, or native
  * preferences keyed by UID alone. A public build only checks that it exists; a transition build
@@ -60,7 +68,7 @@ object Legacy {
                 if (!prefs.contains(scoped)) put(edit, scoped, value)
                 edit.remove(key)
             }
-            edit.commit()
+            persistPreferences(edit)
         }
         for ((uid, deadline) in running) alarms.cancel(RestTimer.alarm(context, uid, deadline))
     }

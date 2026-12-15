@@ -31,7 +31,7 @@ class ConnectionSession extends ChangeNotifier {
     required this.restart,
     this.timeout = const Duration(seconds: 15),
     this.checkpoint = _none,
-  });
+  }) : _projectId = record.config!.projectId;
 
   static Future<void> _none(String step) async {}
 
@@ -48,6 +48,7 @@ class ConnectionSession extends ChangeNotifier {
   /// Marks steps for device tests; see `checkpoint` in debug.dart.
   final Future<void> Function(String step) checkpoint;
 
+  final String _projectId;
   Generation _generation = Generation.first();
   DisconnectStage _stage = DisconnectStage.none;
   String? _message;
@@ -63,7 +64,7 @@ class ConnectionSession extends ChangeNotifier {
       _stage == DisconnectStage.quiescing ||
       _stage == DisconnectStage.disconnecting;
 
-  String get projectId => record.config!.projectId;
+  String get projectId => _projectId;
 
   void dismiss() {
     if (_stage != DisconnectStage.kept) return;
@@ -72,10 +73,56 @@ class ConnectionSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Settles the signed-in account's writes before changing accounts.
+  /// A failed or offline barrier leaves the account signed in and usable.
+  Future<bool> signOut(Future<void> Function() signOut) async {
+    if (closed) return false;
+    final closing = _generation..close();
+    _stage = DisconnectStage.quiescing;
+    _message = null;
+    notifyListeners();
+    await Future<void>.delayed(Duration.zero);
+
+    try {
+      await waitForPendingWrites().timeout(timeout);
+    } catch (_) {
+      _keep(
+        closing,
+        'Pawisdom could not confirm that all changes synced, so it kept you '
+        'signed in. Go online or restore project access, wait for sync, then '
+        'sign out again.',
+      );
+      return false;
+    }
+    try {
+      await signOut();
+    } catch (_) {
+      _keep(closing, 'Could not sign out. Pawisdom kept your account active.');
+      return false;
+    }
+
+    _generation = closing.next();
+    _stage = DisconnectStage.none;
+    _message = null;
+    notifyListeners();
+    return true;
+  }
+
   /// Stops every writer, then disconnects only if no write is pending.
   /// Returns whether the disconnecting phase was saved.
   Future<bool> disconnect() async {
     if (closed) return false;
+    if (!record.persistenceSafetyEstablished) {
+      _stage = DisconnectStage.kept;
+      _message =
+          'Pawisdom kept this project and its local journal because it cannot '
+          'verify writes left by accounts signed out before this safety check. '
+          'Reconnect those accounts while online to recover their changes.';
+      notifyListeners();
+      return false;
+    }
+    if (!record.journalOpened) return _abandonUnopened();
+
     final closing = _generation..close();
     _stage = DisconnectStage.quiescing;
     _message = null;
@@ -93,9 +140,9 @@ class ConnectionSession extends ChangeNotifier {
     if (!synced) {
       _keep(
         closing,
-        'Some changes are saved on this device but have not synced. '
-        'Pawisdom kept the connection. Go online, wait for them to sync, '
-        'then disconnect again.',
+        'Pawisdom could not verify that all changes synced, so it kept the '
+        'project and local data. Go online or restore Firebase access, then '
+        'retry after sync.',
       );
       return false;
     }
@@ -118,6 +165,31 @@ class ConnectionSession extends ChangeNotifier {
       await restart();
     } catch (_) {
       _message = 'Close and reopen Pawisdom to finish disconnecting.';
+      notifyListeners();
+    }
+    return true;
+  }
+
+  Future<bool> _abandonUnopened() async {
+    final next = record.abandonUnopened();
+    _stage = DisconnectStage.quiescing;
+    _message = null;
+    notifyListeners();
+    try {
+      await save(next);
+    } catch (_) {
+      _stage = DisconnectStage.kept;
+      _message = 'Could not save the project change. Pawisdom kept the setup.';
+      notifyListeners();
+      return false;
+    }
+    record = next;
+    _stage = DisconnectStage.disconnecting;
+    notifyListeners();
+    try {
+      await restart();
+    } catch (_) {
+      _message = 'Close and reopen Pawisdom to choose another project.';
       notifyListeners();
     }
     return true;
@@ -153,9 +225,10 @@ Future<void> confirmDisconnect(
     builder: (context) => AlertDialog(
       title: Text('Disconnect ${session.projectId}?'),
       content: const Text(
-        'Pawisdom checks that your changes have synced, then signs out, '
-        "clears this project's data from this device and restarts. Your "
-        'journal stays in your Firebase project.',
+        'Pawisdom verifies that pending changes are safe before disconnecting. '
+        'If it cannot verify them, it keeps this project and its local journal. '
+        'After a safe disconnect, Pawisdom removes project-specific data from '
+        'this device and restarts. Your journal stays in your Firebase project.',
       ),
       actions: [
         TextButton(

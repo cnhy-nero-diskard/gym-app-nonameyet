@@ -19,6 +19,7 @@ class Device {
   String? killAt;
   bool online = true;
   int pendingWrites = 1;
+  int legacySignedOutWrites = 0;
   final localState = {'duration/uid', 'enabled/uid'};
   final processes = <List<ClientConfig>>[];
 
@@ -103,6 +104,22 @@ void main() {
     expect((await device.store.load() as Saved).record, record);
   });
 
+  test(
+    'migration does not certify a legacy signed-out queue as safe to clear',
+    () async {
+      final device = Device(dir)..legacySignedOutWrites = 1;
+      final record = await device.launchUntilSettled(fixtureConfig);
+      expect(record.phase, ConnectionPhase.connected);
+      expect(record.persistenceSafetyEstablished, isFalse);
+      expect(device.pendingWrites, 0, reason: 'the active account synced');
+      expect(
+        device.legacySignedOutWrites,
+        1,
+        reason: 'that queue is user-scoped',
+      );
+    },
+  );
+
   for (final step in [
     'replace migrating',
     'migration:connected',
@@ -149,22 +166,25 @@ void main() {
     }
   });
 
-  test('a completed migration is never imported again', () async {
-    final device = Device(dir);
-    final record = await device.launchUntilSettled(fixtureConfig);
-    final disconnected = record.beginDisconnect().finishDisconnect();
-    expect(disconnected.importedCompiled, isTrue);
-    expect(
-      () => ConnectionRecord.migrate(disconnected, fixtureConfig),
-      throwsA(isA<PhaseError>()),
-    );
-  });
+  test(
+    'a completed legacy migration cannot clear uncertain account queues',
+    () async {
+      final device = Device(dir);
+      final record = await device.launchUntilSettled(fixtureConfig);
+      expect(record.importedCompiled, isTrue);
+      expect(record.persistenceSafetyEstablished, isFalse);
+      expect(record.beginDisconnect, throwsA(isA<PhaseError>()));
+    },
+  );
 
   test('refuses to finish any other phase', () async {
     final device = Device(dir);
     for (final record in [
       ConnectionRecord.connect(null, fixtureConfig),
-      ConnectionRecord.connect(null, fixtureConfig).beginDisconnect(),
+      ConnectionRecord.connect(
+        null,
+        fixtureConfig,
+      ).markJournalOpened().beginDisconnect(),
     ]) {
       await expectLater(
         finishMigration(record, device.steps()),

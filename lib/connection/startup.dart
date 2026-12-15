@@ -1,5 +1,6 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 
 import 'cleanup.dart';
 import 'config.dart';
@@ -108,6 +109,8 @@ class _StartupState extends State<Startup> {
   ConnectionRecord? record;
   ConnectionSession? session;
   String? failure;
+  bool restartMigrationBeforeRetry = false;
+  bool cleanupRecovery = false;
 
   @override
   void dispose() {
@@ -197,6 +200,7 @@ class _StartupState extends State<Startup> {
     setState(() {
       stage = _Stage.migrating;
       failure = null;
+      restartMigrationBeforeRetry = false;
     });
     try {
       final connected = await widget.migrate(record!);
@@ -210,12 +214,16 @@ class _StartupState extends State<Startup> {
       setState(() {
         stage = _Stage.migrationFailed;
         failure = _describe(e);
+        restartMigrationBeforeRetry =
+            e is PlatformException && e.code == 'persistence';
       });
     }
   }
 
   static String _describe(Object error) => switch (error) {
     OptionsMismatch() => '$error Close and reopen Pawisdom.',
+    PlatformException(code: 'persistence') =>
+      'Device settings could not be saved durably. Restart Pawisdom to retry.',
     FirebaseException(:final code) => 'Firebase reported: $code.',
     _ => 'Check your connection and try again.',
   };
@@ -232,8 +240,25 @@ class _StartupState extends State<Startup> {
     setState(() => stage = _Stage.cleaning);
     try {
       await widget.cleanup(record!);
-    } catch (_) {
-      if (mounted) setState(() => stage = _Stage.cleanupFailed);
+    } catch (error) {
+      if (error is PersistenceRecoveryRequired) {
+        try {
+          final recovered = record!.recoverInterruptedDisconnect();
+          await widget.save(recovered);
+          record = recovered;
+          await widget.restart();
+        } catch (_) {
+          // Keep the old phase so a fresh process can retry this safe recovery.
+        }
+        if (mounted) {
+          setState(() {
+            stage = _Stage.cleanupFailed;
+            cleanupRecovery = true;
+          });
+        }
+      } else if (mounted) {
+        setState(() => stage = _Stage.cleanupFailed);
+      }
     }
   }
 
@@ -247,6 +272,13 @@ class _StartupState extends State<Startup> {
     try {
       await widget.connect(record!.config!);
       if (!mounted) return;
+      if (!record!.journalOpened) {
+        final opened = record!.markJournalOpened();
+        await widget.save(opened);
+        if (!mounted) return;
+        record = opened;
+        session!.record = opened;
+      }
       await checkpoint('ready ${record!.config!.projectId}');
       setState(() => stage = _Stage.ready);
     } catch (e) {
@@ -307,13 +339,24 @@ class _StartupState extends State<Startup> {
         action: LinearProgressIndicator(),
       ),
       _Stage.cleanupFailed => _Message(
-        title: 'Could not finish disconnecting',
-        body:
-            'Pawisdom kept the project it was disconnecting and opened '
-            'nothing else. Restart to try again.',
+        title: cleanupRecovery
+            ? 'Your local journal was preserved'
+            : 'Could not finish disconnecting',
+        body: cleanupRecovery
+            ? 'Pawisdom could not verify older signed-out writes, so it kept '
+                  'the remaining local journal and restored this project for '
+                  'recovery. Sign in to the original accounts while online '
+                  'to recover their changes. Disconnect remains blocked while '
+                  'write ownership is uncertain.'
+            : 'Pawisdom kept the project it was disconnecting and opened '
+                  'nothing else. Restart to try again.',
         action: FilledButton(
           onPressed: widget.restart,
-          child: const Text('Restart and try again'),
+          child: Text(
+            cleanupRecovery
+                ? 'Restart to recover journal'
+                : 'Restart and try again',
+          ),
         ),
       ),
       _Stage.unreadable => const _Message(
@@ -364,10 +407,14 @@ class _StartupState extends State<Startup> {
         title: 'The move has not finished',
         body: failure!,
         action: FilledButton(
-          onPressed: record?.phase == ConnectionPhase.migrating
+          onPressed: restartMigrationBeforeRetry
+              ? widget.restart
+              : record?.phase == ConnectionPhase.migrating
               ? _migrate
               : _startMigration,
-          child: const Text('Retry'),
+          child: Text(
+            restartMigrationBeforeRetry ? 'Restart and retry' : 'Retry',
+          ),
         ),
       ),
       _Stage.migrated => _Message(

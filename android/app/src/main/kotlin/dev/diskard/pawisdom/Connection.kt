@@ -15,14 +15,22 @@ class Connection(private val activity: MainActivity) : MethodChannel.MethodCallH
             "tagLegacyState" -> {
                 val project = call.argument<String>("project")
                     ?: return result.error("project", "Project required", null)
-                Legacy.tag(activity, project)
-                result.success(null)
+                try {
+                    Legacy.tag(activity, project)
+                    result.success(null)
+                } catch (_: PreferencePersistenceException) {
+                    result.error("persistence", "Could not save migrated device settings", null)
+                }
             }
             "clearProjectState" -> {
                 val project = call.argument<String>("project")
                     ?: return result.error("project", "Project required", null)
-                clearProjectState(activity, project)
-                result.success(null)
+                try {
+                    clearProjectState(activity, project)
+                    result.success(null)
+                } catch (_: PreferencePersistenceException) {
+                    result.error("persistence", "Could not clear device settings", null)
+                }
             }
             else -> result.notImplemented()
         }
@@ -49,7 +57,7 @@ class Connection(private val activity: MainActivity) : MethodChannel.MethodCallH
                 val edit = prefs.edit()
                 prefs.all.keys.filter { it.substringAfter('/', "").startsWith("$project/") }
                     .forEach { edit.remove(it) }
-                edit.commit()
+                persistPreferences(edit)
             }
         }
     }

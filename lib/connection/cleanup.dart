@@ -4,6 +4,11 @@ import 'platform.dart';
 import 'record.dart';
 import 'services.dart';
 
+/// An older interrupted cleanup has no proof that signed-out writes are gone.
+class PersistenceRecoveryRequired implements Exception {
+  const PersistenceRecoveryRequired();
+}
+
 /// The steps that finish a disconnect, each safe to repeat.
 class CleanupSteps {
   const CleanupSteps({
@@ -52,6 +57,9 @@ Future<void> finishDisconnect(
 ) async {
   if (record.phase != ConnectionPhase.disconnecting) {
     throw PhaseError(record.phase, 'disconnected');
+  }
+  if (!record.persistenceSafetyEstablished) {
+    throw const PersistenceRecoveryRequired();
   }
   final config = record.config!;
   await steps.start(config);

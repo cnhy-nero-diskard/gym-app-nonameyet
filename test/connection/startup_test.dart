@@ -1,12 +1,15 @@
 import 'dart:async';
 
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pawisdom/account.dart';
 import 'package:pawisdom/connection/config.dart';
+import 'package:pawisdom/connection/cleanup.dart';
 import 'package:pawisdom/connection/record.dart';
 import 'package:pawisdom/connection/session.dart';
+import 'package:pawisdom/connection/services.dart';
 import 'package:pawisdom/connection/startup.dart';
 
 import 'fixtures.dart';
@@ -23,6 +26,8 @@ class Harness {
   final cleanups = <ConnectionRecord>[];
   int restarts = 0;
   Object? connectError;
+  Object? pendingError;
+  int pendingWaits = 0;
   Object? saveError;
   Object? cleanupError;
   bool legacy = false;
@@ -52,7 +57,10 @@ class Harness {
           writes.add(record);
           saved = Saved(record);
         },
-        waitForPendingWrites: () async {},
+        waitForPendingWrites: () async {
+          pendingWaits++;
+          if (pendingError case final error?) throw error;
+        },
         restart: () async => restarts++,
       ),
       cleanup: (record) async {
@@ -155,7 +163,10 @@ void main() {
       expect(h.connects, isEmpty);
       await tester.tap(find.text('Connect'));
       await tester.pumpAndSettle();
-      expect(h.writes, [ConnectionRecord.connect(null, fixtureConfig)]);
+      expect(h.writes, [
+        ConnectionRecord.connect(null, fixtureConfig),
+        ConnectionRecord.connect(null, fixtureConfig).markJournalOpened(),
+      ]);
       expect(h.connects, [fixtureConfig]);
       expect(find.byType(SignIn), findsOneWidget);
       expect(find.text('Email'), findsOneWidget);
@@ -182,7 +193,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SignIn), findsOneWidget);
     expect(h.connects, [fixtureConfig, fixtureConfig]);
-    expect(h.writes, hasLength(1));
+    expect(h.writes, hasLength(2));
   });
 
   testWidgets('a failed save connects nothing', (tester) async {
@@ -204,7 +215,9 @@ void main() {
     tester,
   ) async {
     final h = Harness(
-      saved: Saved(ConnectionRecord.connect(null, fixtureConfig)),
+      saved: Saved(
+        ConnectionRecord.connect(null, fixtureConfig).markJournalOpened(),
+      ),
     );
     await tester.pumpWidget(h.app);
     await tester.pumpAndSettle();
@@ -218,7 +231,7 @@ void main() {
     final gone = ConnectionRecord.connect(
       null,
       otherConfig,
-    ).beginDisconnect().finishDisconnect();
+    ).markJournalOpened().beginDisconnect().finishDisconnect();
     final h = Harness(saved: Saved(gone), files: [googleServices()]);
     await tester.pumpWidget(h.app);
     await tester.pumpAndSettle();
@@ -227,7 +240,7 @@ void main() {
     await choose(tester);
     await tester.tap(find.text('Connect'));
     await tester.pumpAndSettle();
-    expect(h.writes.single.config, fixtureConfig);
+    expect(h.writes.last.config, fixtureConfig);
     expect(h.connects, [fixtureConfig]);
   });
 
@@ -272,7 +285,7 @@ void main() {
     final disconnecting = ConnectionRecord.connect(
       null,
       fixtureConfig,
-    ).beginDisconnect();
+    ).markJournalOpened().beginDisconnect();
     final h = Harness(saved: Saved(disconnecting));
     await tester.pumpWidget(h.app);
     await tester.pump();
@@ -290,7 +303,10 @@ void main() {
   ) async {
     final h = Harness(
       saved: Saved(
-        ConnectionRecord.connect(null, fixtureConfig).beginDisconnect(),
+        ConnectionRecord.connect(
+          null,
+          fixtureConfig,
+        ).markJournalOpened().beginDisconnect(),
       ),
     )..cleanupError = Exception('busy');
     await tester.pumpWidget(h.app);
@@ -301,36 +317,124 @@ void main() {
     expect(h.restarts, 1);
   });
 
-  testWidgets('a failed setup can switch projects through a restart', (
+  testWidgets('an old interrupted cleanup restores the same project safely', (
     tester,
   ) async {
-    final h = Harness(files: [googleServices()])
-      ..connectError = FirebaseException(plugin: 'app-check', code: 'failed');
+    final oldDisconnecting = ConnectionRecord.fromJson(
+      Map<String, Object?>.from(
+          ConnectionRecord.connect(
+            null,
+            fixtureConfig,
+          ).markJournalOpened().beginDisconnect().toJson(),
+        )
+        ..remove('persistenceSafetyEstablished')
+        ..remove('journalOpened'),
+    );
+    final h = Harness(saved: Saved(oldDisconnecting))
+      ..cleanupError = const PersistenceRecoveryRequired();
     await tester.pumpWidget(h.app);
     await tester.pumpAndSettle();
-    await choose(tester);
-    await tester.tap(find.text('Connect'));
+
+    expect(find.text('Your local journal was preserved'), findsOneWidget);
+    expect(h.connects, isEmpty);
+    expect(h.cleanups, [oldDisconnecting]);
+    expect(h.restarts, 1);
+    final recovered = (h.saved as Saved).record;
+    expect(recovered.phase, ConnectionPhase.connected);
+    expect(recovered.config, fixtureConfig);
+    expect(recovered.persistenceSafetyEstablished, isFalse);
+    await tester.tap(find.text('Restart to recover journal'));
+    expect(h.restarts, 2);
+  });
+
+  for (final failure in [
+    FirebaseException(plugin: 'core', code: 'initialize-failed'),
+    const OptionsMismatch(),
+  ]) {
+    testWidgets('a pre-bind $failure can restart into a different project', (
+      tester,
+    ) async {
+      final otherFile = googleServices(
+        projectId: otherConfig.projectId,
+        projectNumber: otherConfig.projectNumber,
+        clients: [
+          client(
+            appId: otherConfig.appId,
+            keys: [
+              {'current_key': otherConfig.apiKey},
+            ],
+          ),
+        ],
+      );
+      final h = Harness(files: [googleServices()])..connectError = failure;
+      await tester.pumpWidget(h.app);
+      await tester.pumpAndSettle();
+      await choose(tester);
+      await tester.tap(find.text('Connect'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use a different project'));
+      await tester.pumpAndSettle();
+      expect(find.text('Disconnect $fixtureProject?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Disconnect'));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(h.writes.map((r) => r.phase), [
+        ConnectionPhase.connected,
+        ConnectionPhase.disconnected,
+      ]);
+      expect(h.pendingWaits, 0, reason: 'the journal never opened');
+      expect(h.restarts, 1);
+
+      h.connectError = null;
+      h.files.add(otherFile);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(h.app);
+      await tester.pumpAndSettle();
+      await choose(tester);
+      await tester.tap(find.text('Connect'));
+      await tester.pumpAndSettle();
+      expect(h.connects, [fixtureConfig, otherConfig]);
+      expect(find.byType(SignIn), findsOneWidget);
+    });
+  }
+
+  testWidgets('an established unbound connection preserves its cache', (
+    tester,
+  ) async {
+    final existing = ConnectionRecord.connect(
+      null,
+      fixtureConfig,
+    ).markJournalOpened();
+    final h = Harness(saved: Saved(existing))
+      ..connectError = const OptionsMismatch()
+      ..pendingError = StateError('services are not bound');
+    await tester.pumpWidget(h.app);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Use a different project'));
     await tester.pumpAndSettle();
-    expect(find.text('Disconnect $fixtureProject?'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Disconnect'));
     for (var i = 0; i < 5; i++) {
       await tester.pump(const Duration(milliseconds: 10));
     }
-    expect(h.writes.map((r) => r.phase), [
-      ConnectionPhase.connected,
-      ConnectionPhase.disconnecting,
-    ]);
-    expect(h.restarts, 1);
-    expect(h.connects, [fixtureConfig]);
+
+    expect(h.pendingWaits, 1, reason: 'established data keeps the barrier');
+    expect((h.saved as Saved).record, existing);
+    expect(h.restarts, 0);
+    expect(h.cleanups, isEmpty);
+    expect(
+      find.textContaining('kept the project and local data'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a repaired connection can still switch projects', (
     tester,
   ) async {
     final h = Harness(
-      saved: Saved(ConnectionRecord.connect(null, fixtureConfig)),
+      saved: Saved(
+        ConnectionRecord.connect(null, fixtureConfig).markJournalOpened(),
+      ),
     )..connectError = FirebaseException(plugin: 'app-check', code: 'failed');
     await tester.pumpWidget(h.app);
     await tester.pumpAndSettle();
@@ -474,6 +578,35 @@ void main() {
       expect(find.text('The move is complete'), findsOneWidget);
     });
 
+    testWidgets('native migration persistence failures retry after restart', (
+      tester,
+    ) async {
+      final h = Harness()
+        ..compiled = fixtureConfig
+        ..migrateError = PlatformException(
+          code: 'persistence',
+          message: 'could not durably save',
+        );
+      await tester.pumpWidget(h.app);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Start the move'));
+      await tester.pumpAndSettle();
+      expect(find.text('Restart and retry'), findsOneWidget);
+      await tester.tap(find.text('Restart and retry'));
+      await tester.pumpAndSettle();
+      expect(h.restarts, 1);
+      expect(h.migrations, hasLength(1));
+      expect((h.saved as Saved).record.phase, ConnectionPhase.migrating);
+
+      h.migrateError = null;
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(h.app);
+      await tester.pumpAndSettle();
+      expect(h.migrations, hasLength(2));
+      expect((h.saved as Saved).record.phase, ConnectionPhase.connected);
+      expect(find.text('The move is complete'), findsOneWidget);
+    });
+
     testWidgets('a failed first save leaves nothing to resume', (tester) async {
       final h = Harness()
         ..compiled = fixtureConfig
@@ -494,10 +627,13 @@ void main() {
     testWidgets('never imports again after an explicit disconnect', (
       tester,
     ) async {
-      final disconnected = ConnectionRecord.migrate(
-        null,
-        fixtureConfig,
-      ).completeMigration().beginDisconnect().finishDisconnect();
+      final disconnected = ConnectionRecord.fromJson({
+        ...ConnectionRecord.connect(
+          null,
+          fixtureConfig,
+        ).markJournalOpened().beginDisconnect().finishDisconnect().toJson(),
+        'importedCompiled': true,
+      });
       final h = Harness(saved: Saved(disconnected))..compiled = fixtureConfig;
       await tester.pumpWidget(h.app);
       await tester.pumpAndSettle();

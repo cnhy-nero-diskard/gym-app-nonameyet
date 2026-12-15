@@ -13,7 +13,7 @@ void main() {
 
   final connected = ConnectionRecord.connect(null, fixtureConfig);
   final migrating = ConnectionRecord.migrate(null, fixtureConfig);
-  final disconnecting = connected.beginDisconnect();
+  final disconnecting = connected.markJournalOpened().beginDisconnect();
   final disconnected = disconnecting.finishDisconnect();
 
   group('transitions', () {
@@ -21,24 +21,45 @@ void main() {
       expect(connected.phase, ConnectionPhase.connected);
       expect(connected.config, fixtureConfig);
       expect(connected.importedCompiled, isFalse);
+      expect(connected.persistenceSafetyEstablished, isTrue);
+      expect(connected.journalOpened, isFalse);
     });
 
     test('migration keeps the compiled configuration until it completes', () {
       expect(migrating.phase, ConnectionPhase.migrating);
       expect(migrating.config, fixtureConfig);
       expect(migrating.importedCompiled, isTrue);
+      expect(migrating.persistenceSafetyEstablished, isFalse);
       final done = migrating.completeMigration();
       expect(done.phase, ConnectionPhase.connected);
       expect(done.config, fixtureConfig);
       expect(done.importedCompiled, isTrue);
+      expect(done.persistenceSafetyEstablished, isFalse);
+      expect(done.journalOpened, isTrue);
     });
 
     test('disconnect keeps the configuration, then drops it', () {
+      final opened = connected.markJournalOpened();
+      final disconnecting = opened.beginDisconnect();
       expect(disconnecting.phase, ConnectionPhase.disconnecting);
       expect(disconnecting.config, fixtureConfig);
       expect(disconnected.phase, ConnectionPhase.disconnected);
       expect(disconnected.config, isNull);
+      expect(disconnected.persistenceSafetyEstablished, isTrue);
     });
+
+    test(
+      'a failed first setup can be abandoned without opening the journal',
+      () {
+        final abandoned = connected.abandonUnopened();
+        expect(abandoned.phase, ConnectionPhase.disconnected);
+        expect(abandoned.config, isNull);
+        expect(abandoned.persistenceSafetyEstablished, isTrue);
+        expect(abandoned.journalOpened, isFalse);
+        expect(connected.markJournalOpened().abandonUnopened, throwsStateError);
+        expect(migrating.completeMigration().abandonUnopened, throwsStateError);
+      },
+    );
 
     test('a disconnected install can connect another project', () {
       final next = ConnectionRecord.connect(disconnected, otherConfig);
@@ -47,10 +68,10 @@ void main() {
     });
 
     test('the import flag survives disconnect and reconnection', () {
-      final gone = migrating
-          .completeMigration()
-          .beginDisconnect()
-          .finishDisconnect();
+      final gone = ConnectionRecord.fromJson({
+        ...disconnected.toJson(),
+        'importedCompiled': true,
+      });
       expect(gone.importedCompiled, isTrue);
       expect(
         ConnectionRecord.connect(gone, otherConfig).importedCompiled,
@@ -158,6 +179,8 @@ void main() {
         jsonEncode({...valid, 'version': 2}),
         jsonEncode({...valid, 'phase': 'paused'}),
         jsonEncode({...valid}..remove('importedCompiled')),
+        jsonEncode({...valid, 'persistenceSafetyEstablished': 'true'}),
+        jsonEncode({...valid, 'journalOpened': 'false'}),
         jsonEncode({...valid}..remove('config')),
         jsonEncode({...disconnected.toJson(), 'config': valid['config']}),
         jsonEncode({
@@ -172,6 +195,15 @@ void main() {
           reason: contents,
         );
       }
+    });
+
+    test('legacy records cannot prove old signed-out writes were settled', () {
+      final legacy = Map<String, Object?>.from(connected.toJson())
+        ..remove('persistenceSafetyEstablished')
+        ..remove('journalOpened');
+      final loaded = ConnectionRecord.fromJson(legacy);
+      expect(loaded.persistenceSafetyEstablished, isFalse);
+      expect(loaded.journalOpened, isTrue);
     });
   });
 }

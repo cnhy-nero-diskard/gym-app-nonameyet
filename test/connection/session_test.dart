@@ -16,7 +16,7 @@ class Harness {
   Object? restartError;
 
   late final ConnectionSession session = ConnectionSession(
-    record: ConnectionRecord.connect(null, fixtureConfig),
+    record: ConnectionRecord.connect(null, fixtureConfig).markJournalOpened(),
     timeout: const Duration(milliseconds: 50),
     waitForPendingWrites: () {
       events.add(
@@ -130,7 +130,7 @@ void main() {
         final first = h.session.generation;
         expect(await h.session.disconnect(), isFalse);
         expect(h.session.stage, DisconnectStage.kept);
-        expect(h.session.message, contains('have not synced'));
+        expect(h.session.message, contains('could not verify'));
         expect(h.session.closed, isFalse);
         expect(first.isOpen, isFalse);
         expect(h.session.generation.number, 2);
@@ -210,6 +210,100 @@ void main() {
       expect(await h.session.disconnect(), isTrue);
       expect(h.session.stage, DisconnectStage.disconnecting);
       expect(h.session.message, contains('reopen'));
+    });
+  });
+
+  group('account changes', () {
+    test(
+      'offline sign-out stays signed in; A settles before switching to B',
+      () async {
+        final events = <String>[];
+        final accountAWrites = ['offline workout draft'];
+        var currentUser = 'A';
+        var online = false;
+        final session = ConnectionSession(
+          record: ConnectionRecord.connect(
+            null,
+            fixtureConfig,
+          ).markJournalOpened(),
+          timeout: const Duration(milliseconds: 30),
+          waitForPendingWrites: () async {
+            events.add('wait $currentUser');
+            if (!online) throw StateError('offline');
+            if (currentUser == 'A') accountAWrites.clear();
+          },
+          save: (record) async => events.add('save ${record.phase.name}'),
+          restart: () async => events.add('restart'),
+        );
+
+        expect(
+          await session.signOut(() async {
+            events.add('sign out $currentUser');
+            currentUser = '';
+          }),
+          isFalse,
+        );
+        expect(currentUser, 'A');
+        expect(accountAWrites, ['offline workout draft']);
+        expect(events, ['wait A']);
+        expect(session.stage, DisconnectStage.kept);
+
+        online = true;
+        session.dismiss();
+        expect(
+          await session.signOut(() async {
+            events.add('sign out $currentUser');
+            currentUser = '';
+          }),
+          isTrue,
+        );
+        expect(accountAWrites, isEmpty);
+        expect(currentUser, '');
+        currentUser = 'B';
+        expect(await session.disconnect(), isTrue);
+        expect(events, [
+          'wait A',
+          'wait A',
+          'sign out A',
+          'wait B',
+          'save disconnecting',
+          'restart',
+        ]);
+        expect(
+          accountAWrites,
+          isEmpty,
+          reason: 'A synced before B could replace it',
+        );
+      },
+    );
+
+    test('a legacy signed-out queue prevents destructive cleanup', () async {
+      final events = <String>[];
+      final legacyAccountAWrites = ['legacy offline draft'];
+      var currentUser = 'B';
+      final session = ConnectionSession(
+        record: ConnectionRecord.migrate(
+          null,
+          fixtureConfig,
+        ).completeMigration(),
+        waitForPendingWrites: () async => events.add('wait $currentUser'),
+        save: (record) async => events.add('save ${record.phase.name}'),
+        restart: () async => events.add('restart'),
+      );
+
+      expect(
+        await session.signOut(() async {
+          events.add('sign out $currentUser');
+          currentUser = '';
+        }),
+        isTrue,
+      );
+      expect(legacyAccountAWrites, ['legacy offline draft']);
+      expect(await session.disconnect(), isFalse);
+      expect(session.record.phase, ConnectionPhase.connected);
+      expect(session.message, contains('accounts signed out before'));
+      expect(legacyAccountAWrites, ['legacy offline draft']);
+      expect(events, ['wait B', 'sign out B']);
     });
   });
 }
