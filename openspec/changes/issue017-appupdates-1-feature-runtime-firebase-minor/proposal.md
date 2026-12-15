@@ -8,7 +8,7 @@ A public APK currently opens a configuration error. Runtime setup lets each user
 
 - Offer read-only Google discovery and local google-services.json import with shared validation.
 - Separate setup authorization from journal sign-in. Support disconnect and reconnection without mixing accounts or cached data.
-- Provide a private migration build for existing owners. Keep emulator startup and public APK checks intact.
+- Require a private migration build for existing owners and gate public upgrades that skip it. Keep emulator startup and public APK checks intact.
 
 ## Capabilities
 

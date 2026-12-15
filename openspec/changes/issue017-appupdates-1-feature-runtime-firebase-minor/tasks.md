@@ -14,7 +14,8 @@
 
 ## 3. Protect existing installations
 
-- [ ] 3.1 Route Firestore writes through a connection-generation writer and implement disconnect. Close writers, cancel timers, listeners and model work, then wait for pending writes and abort safely on timeout. Test delayed model responses, debounced previews and listener callbacks racing disconnect, including offline pending writes. Test identical UIDs across projects including AI settings.
+- [ ] 3.1 Route Firestore writes through a connection-generation writer and implement disconnect. Close writers, cancel timers, listeners and model work, then wait for pending writes and abort safely on timeout. Test delayed model responses, debounced previews and listener callbacks racing disconnect, including offline pending writes.
 - [ ] 3.2 Add a native process restart for every configuration change and resume interrupted cleanup from the disconnect marker. On Android, test A→B→A, failed setup then a different project, repair then a different project, and disconnect interrupted at each step.
-- [ ] 3.3 Add one-time private configuration migration and document recovery for skipped migration. Test upgrade and explicit disconnect without reimport.
-- [ ] 3.4 Run the public build check and install a higher-code public APK over the private bridge on device. Confirm project continuity, journal access and no repeat Google prompt.
+- [ ] 3.3 Key rest timer, health import and other project-specific local state by project ID and UID. Test identical UIDs across projects including AI settings, after restart.
+- [ ] 3.4 Add the private migration bridge and the public migration gate. Document version code allocation in docs/release.md: bridge above every personal code, public above the bridge, repair bridge above the installed public code. Test an offline legacy draft carried through the bridge, a skipped bridge reaching the gate with data unread and intact, recovery by a repair bridge without uninstalling, the same UID in a different project and explicit disconnect without reimport.
+- [ ] 3.5 Run the public build check and install a higher-code public APK over the private bridge on device. Confirm project continuity, journal access and no repeat Google prompt.
