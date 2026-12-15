@@ -105,7 +105,7 @@ class _HistoricalImportState extends State<HistoricalImport> {
   };
   void persist() {
     unawaited(
-      stage.set(state).catchError((Object e) {
+      widget.store.writer.set(stage, state).catchError((Object e) {
         if (mounted) setState(() => error = 'Could not save preview: $e');
       }),
     );
@@ -214,7 +214,10 @@ class _HistoricalImportState extends State<HistoricalImport> {
         },
       };
       unawaited(
-        widget.store.owner.collection('settings').doc('rules').set(rules),
+        widget.store.writer.set(
+          widget.store.owner.collection('settings').doc('rules'),
+          rules,
+        ),
       );
     }
     persist();
@@ -232,10 +235,10 @@ class _HistoricalImportState extends State<HistoricalImport> {
       error = null;
     });
     try {
-      await stage.set(state);
+      await widget.store.writer.set(stage, state);
       for (final s in selected) {
         final date = noteDate(s['date']);
-        await widget.store.sessions.doc(s['id']).set({
+        await widget.store.writer.set(widget.store.sessions.doc(s['id']), {
           ...s,
           'date': date == null ? null : Timestamp.fromDate(date),
           'source': 'Historical note',
@@ -249,7 +252,7 @@ class _HistoricalImportState extends State<HistoricalImport> {
           ),
         });
       }
-      await stage.set({...state, 'saved': true});
+      await widget.store.writer.set(stage, {...state, 'saved': true});
       if (mounted) setState(() => saved = true);
     } catch (e) {
       if (mounted) {

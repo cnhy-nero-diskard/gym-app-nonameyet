@@ -10,7 +10,6 @@ import 'review.dart';
 import 'model.dart';
 import 'history_progress.dart';
 import 'health.dart';
-import 'connection/services.dart';
 
 String dateLabel(dynamic timestamp) {
   if (timestamp is! Timestamp) return 'Undated';
@@ -149,7 +148,7 @@ class SessionDetail extends StatelessWidget {
         await removeConnected(store, id);
         if (context.mounted) Navigator.pop(context);
       } else {
-        await store.sessions.doc(id).update({
+        await store.writer.update(store.sessions.doc(id), {
           'editedLabel': label,
           'label': label,
         });
@@ -181,6 +180,7 @@ class SessionDetail extends StatelessWidget {
       if (retry) {
         final result = await contextualize(line, entry, rules, gym);
         await updateFinishedAnnotation(
+          store.writer,
           store.sessions.doc(id),
           line['id'],
           entry,
@@ -196,25 +196,25 @@ class SessionDetail extends StatelessWidget {
         if (!context.mounted) return;
         final result = await correctAnnotation(context, fresh);
         if (result == null) return;
-        final batch = services.firestore.batch();
-        batch.update(store.sessions.doc(id), {
-          'annotations.${line['id']}': {
-            ...entry,
-            'annotation': result['annotation'],
-            'state': 'reviewed',
-          },
-        });
-        if (result['alias'] case final String alias when alias.isNotEmpty) {
-          batch.set(rulesRef, {
-            ...rules,
-            'revision': rules['revision'] + 1,
-            'aliases': {
-              ...rules['aliases'],
-              alias.toLowerCase(): result['annotation']['exercise']['value'],
+        await store.writer.commit((batch) {
+          batch.update(store.sessions.doc(id), {
+            'annotations.${line['id']}': {
+              ...entry,
+              'annotation': result['annotation'],
+              'state': 'reviewed',
             },
           });
-        }
-        await batch.commit();
+          if (result['alias'] case final String alias when alias.isNotEmpty) {
+            batch.set(rulesRef, {
+              ...rules,
+              'revision': rules['revision'] + 1,
+              'aliases': {
+                ...rules['aliases'],
+                alias.toLowerCase(): result['annotation']['exercise']['value'],
+              },
+            });
+          }
+        });
       }
     } catch (e) {
       if (context.mounted) {
@@ -252,9 +252,8 @@ class SessionDetail extends StatelessWidget {
     );
     if (value == null || !context.mounted) return;
     unawaited(
-      store.sessions
-          .doc()
-          .set({
+      store.writer
+          .set(store.sessions.doc(), {
             'kind': 'recovery',
             'source': 'Recovery note',
             'parent': id,

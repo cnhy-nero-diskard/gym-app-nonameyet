@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'jev.dart';
+import 'journal_store.dart';
 import 'connection/services.dart';
 
 /// The field in `users/{uid}/settings/ai` that holds the account's Jev key.
@@ -27,12 +28,17 @@ Future<String?> readJevKey(String uid) async {
   return key is String && key.trim().isNotEmpty ? key.trim() : null;
 }
 
-Future<void> saveJevKey(String uid, String key) =>
-    aiSettings(uid).set({jevKeyField: key.trim()}, SetOptions(merge: true));
+Future<void> saveJevKey(JournalStore store, String key) => store.writer.set(
+  aiSettings(store.owner.id),
+  {jevKeyField: key.trim()},
+  SetOptions(merge: true),
+);
 
-Future<void> removeJevKey(String uid) =>
-    aiSettings(uid)
-        .set({jevKeyField: FieldValue.delete()}, SetOptions(merge: true));
+Future<void> removeJevKey(JournalStore store) => store.writer.set(
+  aiSettings(store.owner.id),
+  {jevKeyField: FieldValue.delete()},
+  SetOptions(merge: true),
+);
 
 /// A key source that only ever reads the signed-in account's own key.
 KeySource accountKeySource({
@@ -55,8 +61,9 @@ String maskKey(String key) {
 
 /// Lets the signed-in account add, replace and remove its Jev key.
 class AiSettings extends StatefulWidget {
-  const AiSettings({super.key, required this.uid, this.checkKey});
-  final String uid;
+  const AiSettings({super.key, required this.store, this.checkKey});
+  final JournalStore store;
+  String get uid => store.owner.id;
 
   /// Checks a key with Jev before it is saved. Injectable for tests.
   final Future<KeyCheck> Function(String key)? checkKey;
@@ -102,10 +109,10 @@ class _AiSettingsState extends State<AiSettings> {
       case KeyCheck.rejected:
         setState(() => message = 'Jev rejected this key. Nothing was saved.');
       case KeyCheck.accepted:
-        _write(saveJevKey(widget.uid, key), 'Key saved.');
+        _write(saveJevKey(widget.store, key), 'Key saved.');
       case KeyCheck.unchecked:
         _write(
-          saveJevKey(widget.uid, key),
+          saveJevKey(widget.store, key),
           'Key saved, but Jev could not be reached to check it.',
         );
     }
@@ -139,7 +146,7 @@ class _AiSettingsState extends State<AiSettings> {
                         onPressed: busy
                             ? null
                             : () => _write(
-                                removeJevKey(widget.uid),
+                                removeJevKey(widget.store),
                                 'Key removed. Gemini answers from now on.',
                               ),
                         child: const Text('Remove key'),

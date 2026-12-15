@@ -159,7 +159,7 @@ class _GymProfileState extends State<GymProfile> {
       if (old == null) s,
     ];
     unawaited(
-      ref.set({'stations': next}).catchError((Object e) {
+      widget.store.writer.set(ref, {'stations': next}).catchError((Object e) {
         if (mounted) {
           ScaffoldMessenger.of(
             context,

@@ -146,8 +146,12 @@ class _RoutineEditorState extends State<RoutineEditor> {
                   : name.text.trim();
               final messenger = ScaffoldMessenger.of(context);
               unawaited(
-                ref
-                    .set({'name': title, 'items': rows, 'source': paste.text})
+                widget.store.writer
+                    .set(ref, {
+                      'name': title,
+                      'items': rows,
+                      'source': paste.text,
+                    })
                     .catchError((Object e) {
                       messenger.showSnackBar(
                         SnackBar(content: Text('Could not save routine: $e')),

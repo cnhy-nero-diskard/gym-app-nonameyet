@@ -5,11 +5,19 @@ import 'config.dart';
 import 'platform.dart';
 import 'record.dart';
 import 'services.dart';
+import 'session.dart';
 import 'setup.dart';
 
 Future<SavedRecord> _loadDevice() async => (await deviceStore()).load();
 Future<void> _saveDevice(ConnectionRecord record) async =>
     (await deviceStore()).save(record);
+
+ConnectionSession _deviceSession(ConnectionRecord record) => ConnectionSession(
+  record: record,
+  save: _saveDevice,
+  waitForPendingWrites: () => services.firestore.waitForPendingWrites(),
+  restart: restartApp,
+);
 
 /// Decides what a launch shows from the saved connection record.
 ///
@@ -25,6 +33,7 @@ class Startup extends StatefulWidget {
     this.connect = connectProject,
     this.pickFile = pickConfigurationFile,
     this.startDiscovery,
+    this.session = _deviceSession,
   });
 
   /// What a connected launch shows: sign-in, then the journal.
@@ -35,6 +44,9 @@ class Startup extends StatefulWidget {
   final PickFile pickFile;
   final StartDiscovery? startDiscovery;
 
+  /// The session that disconnects a connected record.
+  final ConnectionSession Function(ConnectionRecord record) session;
+
   @override
   State<Startup> createState() => _StartupState();
 }
@@ -44,7 +56,14 @@ enum _Stage { loading, setup, connecting, ready, failed, unreadable, blocked }
 class _StartupState extends State<Startup> {
   _Stage stage = _Stage.loading;
   ConnectionRecord? record;
+  ConnectionSession? session;
   String? failure;
+
+  @override
+  void dispose() {
+    session?.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -94,7 +113,9 @@ class _StartupState extends State<Startup> {
     });
     try {
       await widget.connect(record!.config!);
-      if (mounted) setState(() => stage = _Stage.ready);
+      if (!mounted) return;
+      session ??= widget.session(record!);
+      setState(() => stage = _Stage.ready);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -122,7 +143,10 @@ class _StartupState extends State<Startup> {
             ? 'Pawisdom is disconnected. Connect a Firebase project to continue.'
             : null,
       ),
-      _Stage.ready => widget.journal(context),
+      _Stage.ready => ConnectionScope(
+        session: session!,
+        child: Builder(builder: widget.journal),
+      ),
       _Stage.failed => _Message(
         title: 'Could not connect to ${record!.config!.projectId}',
         body: failure!,

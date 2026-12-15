@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'connection/services.dart';
+import 'connection/session.dart';
 
 class SignIn extends StatefulWidget {
   const SignIn({super.key});
@@ -86,6 +87,19 @@ class _SignInState extends State<SignIn> {
               creating ? 'Use existing account' : 'Create an account',
             ),
           ),
+          if (ConnectionScope.maybeOf(context) case final session?) ...[
+            const SizedBox(height: 24),
+            Text(
+              'Firebase project: ${session.projectId}. Your Pawisdom '
+              'account belongs to this project.',
+            ),
+            TextButton(
+              onPressed: submitting
+                  ? null
+                  : () => confirmDisconnect(context, session),
+              child: const Text('Use a different project'),
+            ),
+          ],
         ],
       ),
     );

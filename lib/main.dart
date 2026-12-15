@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'account.dart';
 import 'ai_settings.dart';
+import 'connection/generation.dart';
 import 'connection/services.dart';
+import 'connection/session.dart';
 import 'connection/startup.dart';
 import 'history.dart';
 import 'health.dart';
@@ -78,6 +80,13 @@ class AuthGate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final session = ConnectionScope.maybeOf(context);
+    // Disconnect unmounts the journal, which cancels its timers, listeners
+    // and model work before pending writes are checked.
+    if (session != null && session.closed) {
+      return Disconnecting(session: session);
+    }
+    final generation = session?.generation;
     return StreamBuilder<User?>(
       stream: services.auth.authStateChanges(),
       builder: (context, auth) {
@@ -89,15 +98,22 @@ class AuthGate extends StatelessWidget {
         final user = auth.data;
         return user == null
             ? const SignIn()
-            : JournalHome(key: ValueKey(user.uid), uid: user.uid);
+            : JournalHome(
+                key: ValueKey('${user.uid}/${generation?.number}'),
+                uid: user.uid,
+                generation: generation,
+              );
       },
     );
   }
 }
 
 class JournalHome extends StatefulWidget {
-  const JournalHome({super.key, required this.uid});
+  const JournalHome({super.key, required this.uid, this.generation});
   final String uid;
+
+  /// The connection generation this journal writes with.
+  final Generation? generation;
 
   @override
   State<JournalHome> createState() => _JournalHomeState();
@@ -123,7 +139,7 @@ class _JournalHomeState extends State<JournalHome> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed && page == 1) connection.refresh();
   }
 
-  late final store = JournalStore(widget.uid);
+  late final store = JournalStore(widget.uid, generation: widget.generation);
   int page = 0;
 
   @override
@@ -179,9 +195,15 @@ class _JournalHomeState extends State<JournalHome> with WidgetsBindingObserver {
             icon: const Icon(Icons.auto_awesome_outlined),
             onPressed: () => Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => AiSettings(uid: widget.uid)),
+              MaterialPageRoute(builder: (_) => AiSettings(store: store)),
             ),
           ),
+          if (ConnectionScope.maybeOf(context) case final session?)
+            IconButton(
+              tooltip: 'Disconnect project',
+              icon: const Icon(Icons.link_off),
+              onPressed: () => confirmDisconnect(context, session),
+            ),
           IconButton(
             tooltip: 'Sign out',
             icon: const Icon(Icons.logout),
@@ -193,11 +215,27 @@ class _JournalHomeState extends State<JournalHome> with WidgetsBindingObserver {
         ],
       ),
       body: SafeArea(
-        child: IndexedStack(
-          index: page,
+        child: Column(
           children: [
-            LiveNote(store: store),
-            History(store: store),
+            if (ConnectionScope.maybeOf(context) case ConnectionSession(
+              :final String message,
+              :final dismiss,
+            ))
+              MaterialBanner(
+                content: Text(message),
+                actions: [
+                  TextButton(onPressed: dismiss, child: const Text('OK')),
+                ],
+              ),
+            Expanded(
+              child: IndexedStack(
+                index: page,
+                children: [
+                  LiveNote(store: store),
+                  History(store: store),
+                ],
+              ),
+            ),
           ],
         ),
       ),

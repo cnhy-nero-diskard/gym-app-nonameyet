@@ -15,3 +15,8 @@ Future<Directory> recordDirectory() async => Directory(
 /// The record store in the app's private, no-backup storage.
 Future<ConnectionStore> deviceStore() async =>
     ConnectionStore(await recordDirectory());
+
+/// Ends this process and launches Pawisdom in a fresh one. Every change of
+/// active configuration goes through it, because Firebase can't reliably
+/// dispose the default app.
+Future<void> restartApp() => connectionChannel.invokeMethod<void>('restart');

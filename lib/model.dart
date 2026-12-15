@@ -6,7 +6,7 @@ import 'decisions.dart';
 import 'gemini.dart';
 import 'interpretation.dart';
 import 'jev.dart';
-import 'connection/services.dart';
+import 'connection/generation.dart';
 
 /// Answers AI-assisted decisions: Jev with the signed-in account's key, then
 /// Gemini through Firebase AI Logic. Emulator builds use Jev only, because the
@@ -64,12 +64,13 @@ Future<Json?> suggestSubstitute(Json item, List<Json> available) async {
 }
 
 Future<void> updateFinishedAnnotation(
+  Writer writer,
   DocumentReference<Json> session,
   String lineId,
   Json request,
   Json result,
 ) async {
-  await services.firestore.runTransaction((transaction) async {
+  await writer.transaction((transaction) async {
     final snapshot = await transaction.get(session);
     final current = readAnnotations(snapshot.data()?['annotations'])[lineId];
     if (acceptsModel(current, request)) {

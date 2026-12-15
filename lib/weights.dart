@@ -9,7 +9,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'interpretation.dart';
 import 'journal_store.dart';
-import 'connection/services.dart';
 
 List<List<String>> csvRows(String source) {
   final data = source
@@ -366,7 +365,7 @@ class _WeightImportState extends State<WeightImport> {
     try {
       for (final row in valid) {
         final ref = widget.store.sessions.doc(row['id']);
-        final created = await services.firestore.runTransaction((t) async {
+        final created = await widget.store.writer.transaction((t) async {
           if ((await t.get(ref)).exists) return false;
           t.set(ref, {
             'kind': 'weight',
