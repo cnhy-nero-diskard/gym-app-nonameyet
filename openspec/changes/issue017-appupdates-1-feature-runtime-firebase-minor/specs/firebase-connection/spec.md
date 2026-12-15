@@ -1,0 +1,44 @@
+# Spec Delta
+
+## Purpose
+
+Let each installation use a prepared Firebase project while keeping workout accounts and cached data isolated.
+
+## ADDED Requirements
+
+### Requirement: Read-only project discovery
+An unconfigured public installation SHALL offer Google discovery with firebase.readonly and local google-services.json import. Setup SHALL discard management tokens on every exit and keep journal authentication independent.
+
+#### Scenario: Choose an accessible project
+- **WHEN** the user grants access and selects a project
+- **THEN** Pawisdom retrieves the configuration for dev.diskard.pawisdom, shows the project identity for confirmation and requires separate journal authentication before showing workouts
+
+#### Scenario: Discovery cannot finish
+- **WHEN** access is denied, cancelled or unavailable, or the project lacks the registered package
+- **THEN** setup explains the outcome, offers retry and file import and leaves saved settings unchanged
+
+### Requirement: Validated device configuration
+Both paths SHALL require a matching Android client with consistent project ID, app ID, sender number and API key. Pawisdom SHALL reuse confirmed settings across restarts and upgrades without repeating Google authorization.
+
+#### Scenario: Import without Google access
+- **WHEN** a user confirms a valid matching client from a multi-client file
+- **THEN** only the required configuration is saved locally and the next launch uses that project
+
+#### Scenario: Invalid configuration
+- **WHEN** the file is malformed, ambiguous, incomplete or mismatched
+- **THEN** the user sees a corrective error without replacing a working configuration or exposing values in logs
+
+#### Scenario: Upgrade from a personal build
+- **WHEN** the owner confirms migration in a private transition build and upgrades to the public APK
+- **THEN** the same project remains selected and existing journal data stays accessible to the same authenticated account
+
+### Requirement: Project isolation
+Disconnect SHALL sign out and remove the active connection. No project SHALL expose another project's pending writes, cached workouts or credentials.
+
+#### Scenario: Pending offline edits
+- **WHEN** a user attempts to disconnect with unsynced changes
+- **THEN** Pawisdom preserves the connection and asks the user to sync before disconnecting
+
+#### Scenario: Same account identifier in two projects
+- **WHEN** the user disconnects and connects a different project with the same user ID
+- **THEN** only the new project's data and AI settings appear, including after restart

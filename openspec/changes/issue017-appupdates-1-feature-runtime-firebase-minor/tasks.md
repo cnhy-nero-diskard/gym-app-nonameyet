@@ -1,0 +1,19 @@
+# Tasks
+
+## 1. Verify prerequisites
+
+- [ ] 1.1 Test release Play Integrity on a second prepared project with the same signing identity. Record real-device results and resolve failures before rollout.
+- [ ] 1.2 Document publisher OAuth client, consent review and project prerequisites in docs/release.md. Check the steps against a test account without distributing private configuration.
+
+## 2. Connect at runtime
+
+- [ ] 2.1 Add shared configuration parsing and private persistence. Unit-test multiple clients, wrong package, malformed IDs, missing fields, interrupted saves and reload.
+- [ ] 2.2 Gate startup on saved configuration or setup and add file import. Widget-test cancellation, confirmation, retry and independent email sign-in. Run emulator navigation tests.
+- [ ] 2.3 Add Google authorization and paginated Management API discovery. Test denial, missing apps, successful getConfig, mismatched responses and token cleanup on all exits with fakes.
+- [ ] 2.4 Update README setup steps and verify both paths reach sign-in on a prepared project without a shared backend.
+
+## 3. Protect existing installations
+
+- [ ] 3.1 Implement disconnect and fresh bootstrap. Test offline pending writes, interrupted cleanup and identical UIDs across projects including AI settings.
+- [ ] 3.2 Add one-time private configuration migration and document recovery for skipped migration. Test upgrade and explicit disconnect without reimport.
+- [ ] 3.3 Run the public build check and install a higher-code public APK over the private bridge on device. Confirm project continuity, journal access and no repeat Google prompt.

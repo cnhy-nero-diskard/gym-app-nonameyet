@@ -1,0 +1,26 @@
+# Design
+
+## Context
+
+lib/main.dart waits for connectFirebase before rendering SignIn. lib/account.dart falls back to native configuration that public builds lack. Firestore and AI settings use default instances, and the same UID can appear in different projects.
+
+## Goals / Non-Goals
+
+Support one signed APK and one active project per installation. Leave provisioning, offline-only storage and changes to model selection outside this change.
+
+## Decisions
+
+1. Resolve emulator mode first. Otherwise load a validated, versioned record from private device storage excluded from backup. Render setup before touching Firebase singletons when absent. This avoids a failed default initialization poisoning retry.
+2. Register one publisher Android OAuth client for the package and release SHA-1. Enable Firebase Management API, configure consent and check verification requirements before rollout. Explain that read access covers accessible projects. Request firebase.readonly only on tap, page through projects and Android apps, match the exact package and decode getConfig. Keep tokens in memory only, request no offline grant and clear references on success, failure and cancellation. Explain that Google may retain consent and how to revoke it.
+3. Feed both sources into one parser. Select exactly one matching client, check project_info.project_id and project_number, an Android mobilesdk_app_id carrying that number and a usable current_key. Compare discovery results to the selected project and app. A file alone cannot establish live access. Show identity before committing the four fields atomically, then initialize FirebaseOptions, App Check and the existing email sign-in. Offer repair on service errors.
+4. Switch via disconnect and a fresh bootstrap to avoid parallel default apps. Freeze edits, settle writes with a bounded wait and abort safely on timeout. Stop listeners, sign out, terminate Firestore, clear persistence and project-specific local state, then clear the record. Persist a disconnect marker so interrupted cleanup resumes before any journal renders. Keep device-level update preferences.
+
+## Risks / Trade-offs
+
+- OAuth consent may be unavailable. Keep local import independent and never send the file to a backend.
+- Play Integrity on another project remains unverified. Test the same signed APK on an unrelated prepared project first. Record the outcome and escalate a failed attestation before rollout. Preserve existing AI fallback behavior and never ship debug tokens.
+- Document SHA-256 registration, Auth, rules, AI Logic and App Check separately from publisher OAuth setup. Keep AI monitoring off.
+
+## Migration Plan
+
+Offer a private, directly installed bridge with the same signer. Import compiled values once with confirmation, mark migration so disconnect cannot silently reconnect, and verify sync before upgrading. Reserve a higher public code. Owners skipping the bridge reconnect explicitly to the original project before journal access. Preserve existing caches until identity is resolved. On failure keep the private build available and issue a higher-code repair without uninstalling.
