@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'account.dart';
 import 'ai_settings.dart';
+import 'connection/config.dart';
 import 'connection/generation.dart';
 import 'connection/services.dart';
 import 'connection/session.dart';
@@ -26,7 +27,6 @@ class WorkoutJournal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final compiled = compiledConfig;
     return MaterialApp(
       title: 'Pawisdom',
       theme: ThemeData(
@@ -35,14 +35,33 @@ class WorkoutJournal extends StatelessWidget {
       // Emulator mode is resolved before any saved configuration.
       home: useEmulators
           ? Connecting(connection: connectEmulators())
-          : compiled != null
-          ? Connecting(connection: connectProject(compiled))
-          : Startup(journal: (_) => const AuthGate()),
+          : _startup(),
     );
+  }
+
+  /// A personal build is a transition build: it carries the configuration
+  /// it offers to migrate. A public build carries none.
+  static Widget _startup() {
+    final ClientConfig? compiled;
+    try {
+      compiled = compiledConfig;
+    } on ConfigProblem catch (problem) {
+      return Scaffold(
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              "This build's Firebase configuration is invalid: $problem",
+            ),
+          ),
+        ),
+      );
+    }
+    return Startup(journal: (_) => const AuthGate(), compiled: compiled);
   }
 }
 
-/// Starts a fixed configuration: the emulators, or a personal build's own.
+/// Starts the emulators' fixed configuration.
 class Connecting extends StatelessWidget {
   const Connecting({super.key, required this.connection});
   final Future<void> connection;

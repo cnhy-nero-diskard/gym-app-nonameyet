@@ -31,7 +31,7 @@ Pawisdom brings its own infrastructure: everyone runs it on their own Firebase p
 
 ### Connect the app
 
-A build without compiled Firebase configuration opens **Connect Firebase** on first launch. Either path validates the same four values: the project ID, the project number, the Android app ID and its API key. It then shows the project's identity for you to confirm.
+A build without compiled Firebase configuration opens **Connect Firebase** on first launch. On a device that holds a personal build's data, it shows a migration gate instead and connects nothing over that data. Either path validates the same four values: the project ID, the project number, the Android app ID and its API key. It then shows the project's identity for you to confirm.
 
 - **Find my projects with Google** asks Google for read-only access (`firebase.readonly`) to the Firebase projects your account can open, only when you tap it. Choose your project, and Pawisdom reads that project's Android app configuration through the Firebase Management API. It keeps no Google token and requests no offline access. Google may remember that you allowed access: remove Pawisdom under **Third-party apps & services** at [myaccount.google.com/permissions](https://myaccount.google.com/permissions) to revoke it. This path needs the publisher's OAuth client ([docs/release.md](docs/release.md#publisher-oauth-client)).
 - **Choose google-services.json** reads a file you download from the Firebase console under Project settings → Your apps → `dev.diskard.pawisdom`. It needs no Google access, and the file never leaves the device. A file with several apps is fine: Pawisdom picks the one for `dev.diskard.pawisdom` and refuses a file with none, or with more than one.
@@ -41,6 +41,8 @@ After you confirm, Pawisdom saves only those four values, in private storage tha
 ### Develop against your project
 
 For development, a personal build can still compile the configuration in. Write the Android app's client configuration to `firebase-client.local.json`. Git ignores it, so don't commit it. The file holds `FIREBASE_PROJECT_ID`, `FIREBASE_APP_ID`, `FIREBASE_API_KEY` and `FIREBASE_SENDER_ID`. The values come from `firebase apps:sdkconfig ANDROID <app-id> --project <your-project>`: the project ID, the `mobilesdk_app_id`, the `current_key` and the project number.
+
+A build with compiled configuration is a transition build. On a device without a saved connection it offers to move to the compiled project: it saves the project on the device, then runs like any connected build. It never imports the compiled values again, even after you disconnect. This is how a device moves from a personal build to public releases ([docs/release.md](docs/release.md#move-a-personal-installation)).
 
 ```sh
 flutter run --dart-define-from-file=firebase-client.local.json
@@ -130,13 +132,15 @@ Release builds are signed with a dedicated release key and checked before anyone
 
 ```sh
 export PAWISDOM_KEY_PROPERTIES="$HOME/.config/pawisdom/release/key.properties"
-tool/build_release.sh personal
+tool/build_release.sh personal --build-number <a code above android/personal-high-water-mark>
 ```
 
 Create the key once with `tool/create_release_key.sh`. A personal build carries your Firebase config, so install it only on your own devices. [docs/release.md](docs/release.md) covers:
 - the key, its backups and recovery
 - the release check
+- version codes and the personal high-water mark
 - installing a build
+- moving a personal installation to public releases
 - App Check for sideloaded APKs
 - distribution
 

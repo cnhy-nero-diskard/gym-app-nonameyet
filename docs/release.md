@@ -101,12 +101,15 @@ There are two kinds of release build. The difference is what goes into the APK, 
 | Firebase config | Your `firebase-client.local.json`, compiled in | None |
 | Who installs it | You, on your own devices | Anyone, once the app can connect to their own Firebase project at runtime |
 | File name | `pawisdom-<version>+<code>-personal.apk` | `pawisdom-<version>+<code>-public.apk` |
+| Version code | Above the personal high-water mark | Above the personal high-water mark |
+
+A personal build is now also the transition build: on a device with no saved connection, it offers to move the installation to the project compiled into it. See [Move a personal installation](#move-a-personal-installation).
 
 Build one with:
 
 ```sh
-tool/build_release.sh personal
-tool/build_release.sh personal --build-name 0.2.0 --build-number 2   # a later release
+tool/build_release.sh personal --build-number 4
+tool/build_release.sh personal --build-name 0.2.0 --build-number 5   # a later release
 ```
 
 The wrapper:
@@ -114,7 +117,7 @@ The wrapper:
 2. runs the release check in the matching mode
 3. copies the APK and a `.sha256` file to `build/release/`
 
-Each new release needs a higher `--build-number` than the one installed, or Android won't treat it as an update.
+Each new release needs a higher `--build-number` than the one installed, or Android won't treat it as an update. A personal build also refuses a code at or below the high-water mark: see [Version codes](#version-codes).
 
 To check any APK directly:
 
@@ -138,6 +141,34 @@ The check unpacks the APK before scanning, because compressed entries hide text.
 3. Grant Health Connect access again when the app asks.
 
 Never attach a personal APK to a GitHub release, issue or pull request, or share it in a chat or a shared drive. It carries your Firebase project's client configuration.
+
+## Version codes
+
+Personal and public builds install over each other, so their version codes share one sequence. `android/personal-high-water-mark` records the highest code ever issued to a personal, transition or repair build, including manual builds. It starts at 3, the highest personal code built before the transition build. If you ever installed a higher personal code, raise the mark to it first.
+
+- `tool/build_release.sh personal` refuses a code at or below the mark, before building and again on the finished APK.
+- Before installing a personal build, raise the mark to its code on `main`. Builds made on other branches or machines then can't reuse it.
+- Allocate codes like this:
+  - **Transition build:** above every personal code, which is the mark.
+  - **Repair build:** a transition build for a device that already runs a public release. It needs a code above that public release's code, which you can read with `adb shell dumpsys package dev.diskard.pawisdom | grep versionCode`.
+  - **Every public release:** above the mark, so it installs over any personal, transition or repair build.
+
+Personal builds have no updater. A device on a repair build returns to public releases when you install the next public release directly, with `adb install -r` or by opening the downloaded APK. Its code is above the mark, which you raised for the repair build, so it installs over it and keeps the app's data.
+
+## Move a personal installation
+
+Personal builds before the transition build kept their Firebase project only in the APK. A public release can't tell which project that data belongs to, so the move happens in a transition build: a personal build at the current version of the app.
+
+1. Build it with `tool/build_release.sh personal --build-number <code above the mark>` and raise the mark on `main`.
+2. Install it over the personal build with `adb install -r`. Don't uninstall first: changes that haven't synced live only on the device.
+3. Open Pawisdom and tap **Start the move**. It saves the compiled project on the device, scopes the rest timer and Health Connect settings to the project, then waits until changes made on the device have synced. Stay online until it says the move is complete. If the app closes, the move continues the next time it opens.
+4. Install the next public release over it.
+
+A transition build never imports its compiled project again once the move completed, even after you disconnect it.
+
+If a public release finds a personal build's data, or a move that hasn't finished, it shows a migration gate. The gate doesn't start Firebase or offer another project, and leaves the data untouched. To recover, install a repair build over the public release, without uninstalling: a transition build whose code is above the installed public release (see [Version codes](#version-codes)). It finishes the move, including pending writes. Then install the next public release directly.
+
+Keep the transition build until every device you own has moved to public releases.
 
 ## Distribution
 

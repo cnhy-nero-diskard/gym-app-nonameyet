@@ -28,6 +28,17 @@ Future<ConnectionStore> deviceStore() async {
 /// dispose the default app.
 Future<void> restartApp() => connectionChannel.invokeMethod<void>('restart');
 
+/// Whether a personal build left state on the device: Firebase Auth or
+/// Firestore persistence, or native preferences keyed by UID alone. Only file
+/// names and keys are checked, never values.
+Future<bool> hasLegacyState() async =>
+    await connectionChannel.invokeMethod<bool>('legacyState') ?? true;
+
+/// Scopes the native preferences a personal build keyed by UID alone to
+/// [projectId], moving a running rest alarm with them. Safe to repeat.
+Future<void> tagLegacyState(String projectId) => connectionChannel
+    .invokeMethod<void>('tagLegacyState', {'project': projectId});
+
 /// Removes [projectId]'s native per-account state: rest timer and Health
 /// Connect import preferences, and scheduled rest alarms.
 Future<void> clearProjectState(String projectId) => connectionChannel

@@ -209,6 +209,33 @@ sys.stdout.write("<?xml version=\x271.0\x27 encoding=\x27utf-8\x27 standalone=\x
   dev shell "run-as $pkg sh -c 'mkdir -p shared_prefs && echo $(printf '%s' "$xml" | base64 | tr -d '\n') | base64 -d > shared_prefs/$1.xml'"
 }
 
+# A checksum of the app's Firebase persistence and preferences.
+storage_sum() {
+  dev exec-out "run-as $pkg sh -c 'find databases shared_prefs -type f 2>/dev/null | sort | xargs cat 2>/dev/null'" |
+    shasum | cut -c1-16
+}
+snapshot() { # file: saves the app's databases, preferences and record
+  dev exec-out run-as "$pkg" tar cf - databases shared_prefs no_backup 2>/dev/null > "$1"
+}
+restore() { # file
+  stop
+  dev shell "run-as $pkg rm -rf databases shared_prefs no_backup"
+  dev exec-in run-as "$pkg" tar xf - < "$1"
+}
+
+# Airplane mode takes a few seconds to cut or restore the route to the emulators.
+host_reachable() { dev shell "ping -c1 -W2 ${EMULATOR_HOST:-10.0.2.2} >/dev/null 2>&1 && echo yes" | grep -q yes; }
+offline() {
+  dev shell cmd connectivity airplane-mode enable
+  for _ in $(seq 30); do host_reachable || return 0; sleep 1; done
+  fail 'airplane mode left the emulators reachable'
+}
+online() {
+  dev shell cmd connectivity airplane-mode disable
+  for _ in $(seq 60); do host_reachable && return 0; sleep 1; done
+  fail 'the emulators stayed unreachable after airplane mode'
+}
+
 finish() {
   stop
   echo

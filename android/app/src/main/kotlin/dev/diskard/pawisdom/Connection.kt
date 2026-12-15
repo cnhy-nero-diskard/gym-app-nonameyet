@@ -11,6 +11,13 @@ class Connection(private val activity: MainActivity) : MethodChannel.MethodCallH
             // Android excludes this folder from backup and device transfer.
             "recordDirectory" -> result.success(activity.noBackupFilesDir.absolutePath)
             "restart" -> RestartActivity.restart(activity)
+            "legacyState" -> result.success(Legacy.present(activity))
+            "tagLegacyState" -> {
+                val project = call.argument<String>("project")
+                    ?: return result.error("project", "Project required", null)
+                Legacy.tag(activity, project)
+                result.success(null)
+            }
             "clearProjectState" -> {
                 val project = call.argument<String>("project")
                     ?: return result.error("project", "Project required", null)

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'cleanup.dart';
 import 'config.dart';
 import 'debug.dart';
+import 'migration.dart';
 import 'platform.dart';
 import 'record.dart';
 import 'services.dart';
@@ -17,6 +18,9 @@ Future<void> _saveDevice(ConnectionRecord record) async =>
 Future<void> _cleanupDevice(ConnectionRecord record) =>
     finishDisconnect(record, deviceCleanup(_saveDevice));
 
+Future<ConnectionRecord> _migrateDevice(ConnectionRecord record) =>
+    finishMigration(record, deviceMigration(_saveDevice));
+
 ConnectionSession _deviceSession(ConnectionRecord record) => ConnectionSession(
   record: record,
   save: _saveDevice,
@@ -28,9 +32,15 @@ ConnectionSession _deviceSession(ConnectionRecord record) => ConnectionSession(
 /// Decides what a launch shows from the saved connection record.
 ///
 /// Firebase is touched only for a connected record, or to finish a
-/// disconnect with the configuration it started with. Setup renders before
-/// any Firebase singleton exists, so a failed initialization can't poison a
-/// later attempt, and no process ever initializes a second configuration.
+/// migration or disconnect with the configuration it started with. Setup
+/// renders before any Firebase singleton exists, so a failed initialization
+/// can't poison a later attempt, and no process ever initializes a second
+/// configuration.
+///
+/// A public build never infers which project a personal build's data
+/// belongs to: it shows the migration gate over that data, or over a
+/// migration a transition build started. Only a transition build, which
+/// carries its personal build's configuration, migrates.
 class Startup extends StatefulWidget {
   const Startup({
     super.key,
@@ -43,6 +53,9 @@ class Startup extends StatefulWidget {
     this.session = _deviceSession,
     this.cleanup = _cleanupDevice,
     this.restart = restartApp,
+    this.compiled,
+    this.legacy = hasLegacyState,
+    this.migrate = _migrateDevice,
   });
 
   /// What a connected launch shows: sign-in, then the journal.
@@ -60,6 +73,16 @@ class Startup extends StatefulWidget {
   final Future<void> Function(ConnectionRecord record) cleanup;
   final Future<void> Function() restart;
 
+  /// A transition build's compiled configuration, which it offers to migrate
+  /// when the device has no record. Null in a public build.
+  final ClientConfig? compiled;
+
+  /// Whether a personal build left state on the device.
+  final Future<bool> Function() legacy;
+
+  /// Finishes a confirmed migration and returns the connected record.
+  final Future<ConnectionRecord> Function(ConnectionRecord record) migrate;
+
   @override
   State<Startup> createState() => _StartupState();
 }
@@ -73,7 +96,11 @@ enum _Stage {
   cleaning,
   cleanupFailed,
   unreadable,
-  blocked,
+  gate,
+  confirmMigration,
+  migrating,
+  migrationFailed,
+  migrated,
 }
 
 class _StartupState extends State<Startup> {
@@ -105,7 +132,13 @@ class _StartupState extends State<Startup> {
     if (!mounted) return;
     switch (saved) {
       case NoRecord():
-        setState(() => stage = _Stage.setup);
+        if (widget.compiled != null) {
+          setState(() => stage = _Stage.confirmMigration);
+        } else {
+          final legacy = await _hasLegacyState();
+          if (!mounted) return;
+          setState(() => stage = legacy ? _Stage.gate : _Stage.setup);
+        }
       case Unreadable():
         setState(() => stage = _Stage.unreadable);
       case Saved(:final record):
@@ -118,10 +151,74 @@ class _StartupState extends State<Startup> {
           case ConnectionPhase.disconnecting:
             await _cleanup();
           case ConnectionPhase.migrating:
-            setState(() => stage = _Stage.blocked);
+            if (widget.compiled != null) {
+              await _migrate();
+            } else {
+              setState(() => stage = _Stage.gate);
+            }
         }
     }
   }
+
+  /// An unknown answer counts as legacy state: the gate never adopts it.
+  Future<bool> _hasLegacyState() async {
+    try {
+      return await widget.legacy();
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Set while the migrating phase is saved, so a second tap starts nothing.
+  bool _starting = false;
+
+  Future<void> _startMigration() async {
+    if (_starting || record?.phase == ConnectionPhase.migrating) return;
+    _starting = true;
+    final next = ConnectionRecord.migrate(record, widget.compiled!);
+    try {
+      await widget.save(next);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        stage = _Stage.migrationFailed;
+        failure = 'Could not save the connection on this device. Try again.';
+      });
+      return;
+    } finally {
+      _starting = false;
+    }
+    if (!mounted) return;
+    record = next;
+    await _migrate();
+  }
+
+  Future<void> _migrate() async {
+    setState(() {
+      stage = _Stage.migrating;
+      failure = null;
+    });
+    try {
+      final connected = await widget.migrate(record!);
+      if (!mounted) return;
+      setState(() {
+        record = connected;
+        stage = _Stage.migrated;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        stage = _Stage.migrationFailed;
+        failure = _describe(e);
+      });
+    }
+  }
+
+  static String _describe(Object error) => switch (error) {
+    OptionsMismatch() => '$error Close and reopen Pawisdom.',
+    FirebaseException(:final code) => 'Firebase reported: $code.',
+    _ => 'Check your connection and try again.',
+  };
 
   Future<void> _confirmed(ClientConfig config) async {
     final next = ConnectionRecord.connect(record, config);
@@ -156,11 +253,7 @@ class _StartupState extends State<Startup> {
       if (!mounted) return;
       setState(() {
         stage = _Stage.failed;
-        failure = switch (e) {
-          OptionsMismatch() => '$e Close and reopen Pawisdom.',
-          FirebaseException(:final code) => 'Firebase reported: $code.',
-          _ => 'Check your connection and try again.',
-        };
+        failure = _describe(e);
       });
     }
   }
@@ -229,11 +322,64 @@ class _StartupState extends State<Startup> {
             'Pawisdom could not read its saved Firebase connection, so it '
             'did not open any project. Your journal data was not changed.',
       ),
-      _Stage.blocked => const _Message(
-        title: 'Pawisdom needs an update',
+      _Stage.gate => const _Message(
+        title: 'Finish moving from your personal build',
         body:
-            'This installation is midway through a step this version cannot '
-            'finish. Install the latest Pawisdom build to continue.',
+            'This installation holds journal data from a personal Pawisdom '
+            'build, or a move from one that has not finished. Pawisdom left '
+            'it unread and unchanged, and connects no other project over it.'
+            '\n\n'
+            'To keep it, install the transition build for your project over '
+            'this app. It needs a version code above this release. Do not '
+            'uninstall Pawisdom or clear its data first: changes that have '
+            'not synced would be lost. The transition build finishes the '
+            'move, and the next public release then keeps your project.',
+      ),
+      _Stage.confirmMigration => _Message(
+        title: 'Keep ${widget.compiled!.projectId} after updating',
+        body:
+            'This transition build saves the Firebase project it was built '
+            'for on this device, so public Pawisdom releases keep using it. '
+            'It scopes your rest timer and Health Connect settings to the '
+            'project, then waits until changes made on this device have '
+            'synced. Stay online and keep Pawisdom open until it is done.'
+            '\n\n'
+            'Project ID: ${widget.compiled!.projectId}\n'
+            'Project number: ${widget.compiled!.projectNumber}\n'
+            'Android app: ${widget.compiled!.appId}',
+        action: FilledButton(
+          onPressed: _startMigration,
+          child: const Text('Start the move'),
+        ),
+      ),
+      _Stage.migrating => _Message(
+        title: 'Moving ${record!.config!.projectId}',
+        body:
+            'Waiting for changes made on this device to sync. Stay online '
+            'and keep Pawisdom open. If it closes, the move continues the '
+            'next time Pawisdom opens.',
+        action: const LinearProgressIndicator(),
+      ),
+      _Stage.migrationFailed => _Message(
+        title: 'The move has not finished',
+        body: failure!,
+        action: FilledButton(
+          onPressed: record?.phase == ConnectionPhase.migrating
+              ? _migrate
+              : _startMigration,
+          child: const Text('Retry'),
+        ),
+      ),
+      _Stage.migrated => _Message(
+        title: 'The move is complete',
+        body:
+            '${record!.config!.projectId} is saved on this device and your '
+            'changes have synced. Install the next public Pawisdom release '
+            'over this app: it keeps this project and your journal.',
+        action: FilledButton(
+          onPressed: _connect,
+          child: const Text('Open journal'),
+        ),
       ),
     };
   }

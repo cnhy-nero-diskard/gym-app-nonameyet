@@ -25,6 +25,12 @@ class Harness {
   Object? connectError;
   Object? saveError;
   Object? cleanupError;
+  bool legacy = false;
+  Object? legacyError;
+  ClientConfig? compiled;
+  Completer<void>? sync;
+  Object? migrateError;
+  final migrations = <ConnectionRecord>[];
 
   Widget get app => MaterialApp(
     home: Startup(
@@ -55,6 +61,20 @@ class Harness {
         restarts++;
       },
       restart: () async => restarts++,
+      compiled: compiled,
+      legacy: () async {
+        if (legacyError case final error?) throw error;
+        return legacy;
+      },
+      migrate: (record) async {
+        migrations.add(record);
+        if (migrateError case final error?) throw error;
+        await sync?.future;
+        final connected = record.completeMigration();
+        writes.add(connected);
+        saved = Saved(connected);
+        return connected;
+      },
     ),
   );
 }
@@ -231,6 +251,7 @@ void main() {
           save: (record) async => h.writes.add(record),
           connect: (_) => started.future,
           pickFile: () async => h.files.removeAt(0),
+          legacy: () async => false,
         ),
       ),
     );
@@ -327,5 +348,164 @@ void main() {
     }
     expect(h.writes.single.phase, ConnectionPhase.disconnecting);
     expect(h.restarts, 1);
+  });
+
+  group('public build', () {
+    testWidgets('gates legacy state and touches nothing', (tester) async {
+      final h = Harness()..legacy = true;
+      await tester.pumpWidget(h.app);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Finish moving from your personal build'),
+        findsOneWidget,
+      );
+      expect(find.text('Connect Firebase'), findsNothing);
+      expect(find.byType(FilledButton), findsNothing);
+      expect(h.connects, isEmpty);
+      expect(h.writes, isEmpty);
+      expect(h.migrations, isEmpty);
+    });
+
+    testWidgets('gates when it cannot tell whether legacy state exists', (
+      tester,
+    ) async {
+      final h = Harness()..legacyError = Exception('unreadable');
+      await tester.pumpWidget(h.app);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Finish moving from your personal build'),
+        findsOneWidget,
+      );
+      expect(h.connects, isEmpty);
+    });
+
+    testWidgets('gates a migration a transition build started', (tester) async {
+      final h = Harness(
+        saved: Saved(ConnectionRecord.migrate(null, fixtureConfig)),
+      );
+      await tester.pumpWidget(h.app);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Finish moving from your personal build'),
+        findsOneWidget,
+      );
+      expect(h.connects, isEmpty);
+      expect(h.migrations, isEmpty);
+      expect(h.writes, isEmpty);
+    });
+
+    testWidgets('opens a migrated connection like any other', (tester) async {
+      final h = Harness(
+        saved: Saved(
+          ConnectionRecord.migrate(null, fixtureConfig).completeMigration(),
+        ),
+      )..legacy = true;
+      await tester.pumpWidget(h.app);
+      await tester.pumpAndSettle();
+      expect(find.byType(SignIn), findsOneWidget);
+      expect(h.connects, [fixtureConfig]);
+    });
+  });
+
+  group('transition build', () {
+    testWidgets('migrates only after confirmation, then opens the journal', (
+      tester,
+    ) async {
+      final sync = Completer<void>();
+      final h = Harness()
+        ..compiled = fixtureConfig
+        ..sync = sync;
+      await tester.pumpWidget(h.app);
+      await tester.pumpAndSettle();
+      expect(find.text('Keep $fixtureProject after updating'), findsOneWidget);
+      expect(h.writes, isEmpty);
+      expect(h.connects, isEmpty);
+
+      await tester.tap(find.text('Start the move'));
+      await tester.tap(find.text('Start the move'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Moving $fixtureProject'), findsOneWidget);
+      expect(h.migrations, hasLength(1), reason: 'a second tap starts nothing');
+      expect(h.writes.map((r) => r.phase), [ConnectionPhase.migrating]);
+      expect(h.writes.single.importedCompiled, isTrue);
+
+      sync.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('The move is complete'), findsOneWidget);
+      expect(h.writes.map((r) => r.phase), [
+        ConnectionPhase.migrating,
+        ConnectionPhase.connected,
+      ]);
+      expect(find.byType(SignIn), findsNothing);
+
+      await tester.tap(find.text('Open journal'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SignIn), findsOneWidget);
+      expect(h.connects, [fixtureConfig]);
+    });
+
+    testWidgets('resumes a migration with its own configuration', (
+      tester,
+    ) async {
+      final started = ConnectionRecord.migrate(null, otherConfig);
+      final h = Harness(saved: Saved(started))..compiled = fixtureConfig;
+      await tester.pumpWidget(h.app);
+      await tester.pumpAndSettle();
+      expect(find.text('Keep $fixtureProject after updating'), findsNothing);
+      expect(h.migrations, [started]);
+      expect(find.text('The move is complete'), findsOneWidget);
+      expect((h.saved as Saved).record.config, otherConfig);
+    });
+
+    testWidgets('retries a failed migration step', (tester) async {
+      final started = ConnectionRecord.migrate(null, fixtureConfig);
+      final h = Harness(saved: Saved(started))
+        ..compiled = fixtureConfig
+        ..migrateError = FirebaseException(plugin: 'core', code: 'offline');
+      await tester.pumpWidget(h.app);
+      await tester.pumpAndSettle();
+      expect(find.text('The move has not finished'), findsOneWidget);
+      expect(find.text('Firebase reported: offline.'), findsOneWidget);
+      h.migrateError = null;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(h.migrations, [started, started]);
+      expect(find.text('The move is complete'), findsOneWidget);
+    });
+
+    testWidgets('a failed first save leaves nothing to resume', (tester) async {
+      final h = Harness()
+        ..compiled = fixtureConfig
+        ..saveError = Exception('disk full');
+      await tester.pumpWidget(h.app);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Start the move'));
+      await tester.pumpAndSettle();
+      expect(find.text('The move has not finished'), findsOneWidget);
+      expect(h.migrations, isEmpty);
+      h.saveError = null;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(h.writes.first.phase, ConnectionPhase.migrating);
+      expect(find.text('The move is complete'), findsOneWidget);
+    });
+
+    testWidgets('never imports again after an explicit disconnect', (
+      tester,
+    ) async {
+      final disconnected = ConnectionRecord.migrate(
+        null,
+        fixtureConfig,
+      ).completeMigration().beginDisconnect().finishDisconnect();
+      final h = Harness(saved: Saved(disconnected))..compiled = fixtureConfig;
+      await tester.pumpWidget(h.app);
+      await tester.pumpAndSettle();
+      expect(find.text('Connect Firebase'), findsOneWidget);
+      expect(find.text('Start the move'), findsNothing);
+      expect(h.writes, isEmpty);
+      expect(h.migrations, isEmpty);
+      expect(h.connects, isEmpty);
+    });
   });
 }

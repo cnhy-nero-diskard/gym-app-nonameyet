@@ -4,6 +4,7 @@
 #
 #   personal  Uses firebase-client.local.json (or PAWISDOM_DEFINE_FILE). The APK carries
 #             that Firebase project's client config: install it only on your own devices.
+#             Its version code must exceed android/personal-high-water-mark.
 #   public    Uses no Firebase config. Publishing waits for the runtime Firebase connection.
 #
 # Extra arguments go to `flutter build apk --release`, e.g. --build-name 0.2.0 --build-number 2.
@@ -15,6 +16,33 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "$root"
+mark_file="android/personal-high-water-mark"
+
+# The highest version code ever issued to a personal, bridge or repair build.
+personal_mark() {
+  local mark
+  mark="$(grep -v '^[[:space:]]*#' "$mark_file" 2>/dev/null | tr -d '[:space:]')"
+  if [[ ! "$mark" =~ ^[0-9]+$ ]]; then
+    echo "Could not read the personal high-water mark from $mark_file." >&2
+    exit 1
+  fi
+  printf '%s' "$mark"
+}
+
+# The version code the build will carry: --build-number if given, else pubspec.yaml's.
+requested_code() {
+  local code="" previous="" arg
+  for arg in "$@"; do
+    if [[ "$previous" == "--build-number" ]]; then code="$arg"; fi
+    if [[ "$arg" == --build-number=* ]]; then code="${arg#--build-number=}"; fi
+    previous="$arg"
+  done
+  if [[ -z "$code" ]]; then
+    code="$(sed -n 's/^version:[[:space:]]*[^+[:space:]]*+\([0-9][0-9]*\).*/\1/p' pubspec.yaml)"
+  fi
+  printf '%s' "$code"
+}
+
 mode="${1:-}"
 shift || true
 case "$mode" in
@@ -26,6 +54,17 @@ case "$mode" in
     fi
     defines=(--dart-define-from-file="$define_file")
     check=(--personal --define-file "$define_file")
+    mark="$(personal_mark)"
+    code="$(requested_code "$@")"
+    if [[ ! "$code" =~ ^[0-9]+$ ]]; then
+      echo "Pass the version code with --build-number, or set it in pubspec.yaml's version." >&2
+      exit 1
+    fi
+    if (( code <= mark )); then
+      echo "Version code $code is at or below the personal high-water mark $mark in $mark_file." >&2
+      echo "A personal build needs a code above every code ever issued: pass --build-number $((mark + 1)) or higher." >&2
+      exit 1
+    fi
     ;;
   public)
     for arg in "$@"; do
@@ -63,5 +102,10 @@ echo
 echo "Release APK: build/release/$name"
 echo "Checksum:    build/release/$name.sha256"
 if [[ "$mode" == "personal" ]]; then
+  if (( version_code <= mark )); then
+    echo "The APK carries version code $version_code, at or below the high-water mark $mark. Don't install it." >&2
+    exit 1
+  fi
   echo "Personal build: install it with 'adb install' on your own devices only. Never publish it."
+  echo "Before installing it, raise $mark_file to $version_code on main."
 fi
