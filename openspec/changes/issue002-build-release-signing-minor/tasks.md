@@ -136,7 +136,8 @@
   Done 2026-12-15: on the release build (0.1.0+3), with a Jev key saved in the app, the owner confirmed the line shows `via jev-1.14.0`.
 - [x] 6.7 Remove the Jev key and enter the same line. Verify that it shows `via gemini-3.1-flash-lite`. If App Check rejects it, link `pawisdom` in Play Console as `docs/release.md` describes and repeat (spec: "Sideloaded release build")
   Done 2026-12-15: the owner confirmed on their phone that the Gemini fallback answers in the sideloaded release with Play Integrity App Check.
-- [ ] 6.8 In airplane mode, verify that `Bench press 10kg 12x12rps` completes without a retry, and that `Bench press 10kg 12x12rps (easy)` offers **Retry interpretation** and completes after reconnecting
+- [x] 6.8 In airplane mode, verify that `Bench press 10kg 12x12rps` completes without a retry, and that `Bench press 10kg 12x12rps (easy)` offers **Retry interpretation** and completes after reconnecting
+  Done 2026-12-15: on the release build (0.1.0+3) in airplane mode, the owner confirmed the plain line completed and the `(easy)` line offered **Retry interpretation**, which completed after reconnecting.
 - [x] 6.9 Build the next personal release with a higher `--build-number` and install it over the first with `adb install -r`. Verify that it installs as an update and the owner stays signed in with Health Connect access intact (spec: "Update over an earlier release")
   Done 2026-12-15: `adb install -r` updated 0.1.0+1 to +2, then to +3. firstInstallTime stayed at 2026-12-14 22:40:39, so each was an update, not a fresh install. After +2 the owner was still signed in. The owner granted Health Connect on +2, and READ_EXERCISE and READ_HEART_RATE were still granted after +3.
 
