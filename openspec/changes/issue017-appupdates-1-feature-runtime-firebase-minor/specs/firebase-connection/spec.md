@@ -18,7 +18,7 @@ An unconfigured public installation SHALL offer Google discovery with firebase.r
 - **THEN** setup explains the outcome, offers retry and file import and leaves saved settings unchanged
 
 ### Requirement: Validated device configuration
-Both paths SHALL require a matching Android client with consistent project ID, app ID, sender number and API key. Pawisdom SHALL reuse confirmed settings across restarts and upgrades without repeating Google authorization. A public installation SHALL NOT infer which project legacy personal-build data belongs to.
+Both paths SHALL require a matching Android client with consistent project ID, app ID, sender number and API key. Pawisdom SHALL reuse confirmed settings across restarts and upgrades without repeating Google authorization. A public installation SHALL NOT infer which project legacy personal-build data belongs to. A migration SHALL be complete only after legacy local state is scoped to its project and its pending writes have synced.
 
 #### Scenario: Import without Google access
 - **WHEN** a user confirms a valid matching client from a multi-client file
@@ -33,12 +33,12 @@ Both paths SHALL require a matching Android client with consistent project ID, a
 - **THEN** the same project remains selected and existing journal data stays accessible to the same authenticated account
 
 #### Scenario: Upgrade that skips the transition build
-- **WHEN** the public APK starts over personal-build data without a completed migration
+- **WHEN** the public APK starts over personal-build data without a completed migration, including a transition build interrupted or still offline before its pending writes synced
 - **THEN** Pawisdom shows a migration gate before connecting to Firebase, offers no other project and leaves the legacy data unread and intact
 - **AND** a higher-code transition build installed over it without uninstalling restores the original project with its pending writes
 
 ### Requirement: Project isolation
-Disconnect SHALL stop every writer before checking pending writes, then sign out and remove the active connection. No project SHALL expose another project's pending writes, cached workouts, local state or credentials. Changing the active project SHALL never reuse Firebase services initialized for another configuration.
+Disconnect SHALL stop every writer before checking pending writes, then sign out and remove the active connection. No project SHALL expose another project's pending writes, cached workouts, local state or credentials. Changing the active project SHALL never reuse Firebase services initialized for another configuration. Migration and disconnect SHALL resume after process death with the configuration they started with.
 
 #### Scenario: Pending offline edits
 - **WHEN** a user attempts to disconnect with unsynced changes
@@ -55,3 +55,7 @@ Disconnect SHALL stop every writer before checking pending writes, then sign out
 #### Scenario: Switching back and forth
 - **WHEN** the user switches from one project to another and back, or connects a different project after a failed setup or an interrupted disconnect
 - **THEN** each project starts in a fresh process and its services and journal use only the confirmed project
+
+#### Scenario: Process death during migration or disconnect
+- **WHEN** the app stops at any point while migrating or cleaning up after disconnect
+- **THEN** the next launch resumes that step with its original configuration before showing any journal, and never connects another project midway

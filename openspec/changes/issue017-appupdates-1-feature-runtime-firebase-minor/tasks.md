@@ -7,7 +7,7 @@
 
 ## 2. Connect at runtime
 
-- [ ] 2.1 Add shared configuration parsing and private persistence. Unit-test multiple clients, wrong package, malformed IDs, missing fields, interrupted saves and reload.
+- [ ] 2.1 Add shared configuration parsing and a private connection record with phases and atomic replacement. Unit-test multiple clients, wrong package, malformed IDs, missing fields, interrupted saves, every phase transition and reload.
 - [ ] 2.2 Gate startup on saved configuration or setup and add file import. Initialize the default app once per process and bind services only after its options match the record. Widget-test cancellation, confirmation, retry and independent email sign-in. Run emulator navigation tests.
 - [ ] 2.3 Add Google authorization and paginated Management API discovery. Test denial, missing apps, successful getConfig, mismatched responses and token cleanup on all exits with fakes.
 - [ ] 2.4 Update README setup steps and verify both paths reach sign-in on a prepared project without a shared backend.
@@ -15,7 +15,7 @@
 ## 3. Protect existing installations
 
 - [ ] 3.1 Route Firestore writes through a connection-generation writer and implement disconnect. Close writers, cancel timers, listeners and model work, then wait for pending writes and abort safely on timeout. Test delayed model responses, debounced previews and listener callbacks racing disconnect, including offline pending writes.
-- [ ] 3.2 Add a native process restart for every configuration change and resume interrupted cleanup from the disconnect marker. On Android, test A→B→A, failed setup then a different project, repair then a different project, and disconnect interrupted at each step.
+- [ ] 3.2 Add a native process restart for every configuration change and resume interrupted cleanup from the disconnecting phase. On Android, test A→B→A, failed setup then a different project, repair then a different project, and process death at each cleanup step and phase write.
 - [ ] 3.3 Key rest timer, health import and other project-specific local state by project ID and UID. Test identical UIDs across projects including AI settings, after restart.
-- [ ] 3.4 Add the private migration bridge and the public migration gate. Document version code allocation in docs/release.md: bridge above every personal code, public above the bridge, repair bridge above the installed public code. Test an offline legacy draft carried through the bridge, a skipped bridge reaching the gate with data unread and intact, recovery by a repair bridge without uninstalling, the same UID in a different project and explicit disconnect without reimport.
+- [ ] 3.4 Add the private migration bridge and the public migration gate. Document version code allocation in docs/release.md: bridge above every personal code, public above the bridge, repair bridge above the installed public code. Test an offline legacy draft carried through the bridge, process death at each migration step and phase write, a skipped bridge and a public upgrade over an offline or interrupted bridge reaching the gate with data unread and intact, recovery by a repair bridge without uninstalling, the same UID in a different project and explicit disconnect without reimport.
 - [ ] 3.5 Run the public build check and install a higher-code public APK over the private bridge on device. Confirm project continuity, journal access and no repeat Google prompt.
