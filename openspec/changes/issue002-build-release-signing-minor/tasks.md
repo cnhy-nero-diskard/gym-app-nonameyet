@@ -118,12 +118,14 @@
   Verify that `firebase apps:android:sha:list` shows the fingerprint and App Check → Apps shows Play Integrity registered
 
   Done 2026-12-15: `sha:list` shows only the release SHA-256 (42A7…9ED7). The owner registered Play Integrity in App Check without PLAY_RECOGNIZED or LICENSED and with MEETS_DEVICE_INTEGRITY as the minimum, and enabled the Play Integrity API.
-- [ ] 5.3 The owner turns off account creation in `pawisdom`, deletes every account other than their own, and deletes unused App Check debug tokens. Verify in the console that the user list holds only the owner and the sign-up setting is off
+- [x] 5.3 The owner turns off account creation in `pawisdom`, deletes every account other than their own, and deletes unused App Check debug tokens. Verify in the console that the user list holds only the owner and the sign-up setting is off
+  Done 2026-12-15: the owner turned sign-up off and deleted the unused App Check debug token. An auth export (counted, then deleted) showed one account, which the owner confirmed is theirs.
 
 ## 6. Release verification on the owner's phone
 
 - [x] 6.1 Run `tool/build_release.sh personal` with the real key, and verify that the check passes against the committed fingerprint
-- [ ] 6.2 Uninstall the debug build and install the release with `adb install`. Sign in as the owner and verify that the journal loads. Then try **Create an account** with a new address, and verify that the app shows an error and the console lists no new user (spec: "Owner signs in", "Someone tries to create an account")
+- [x] 6.2 Uninstall the debug build and install the release with `adb install`. Sign in as the owner and verify that the journal loads. Then try **Create an account** with a new address, and verify that the app shows an error and the console lists no new user (spec: "Owner signs in", "Someone tries to create an account")
+  Done 2026-12-15: the owner signed in on the release build and the journal loaded. **Create an account** showed an error, and the account list still held only the owner.
 - [ ] 6.3 Log a full workout, force-stop the app and reopen it. Verify that the workout is still there
 - [ ] 6.4 Import an Arboleaf `.xlsx` export, restart the app, and verify that the weights are still there
 - [ ] 6.5 Grant Health Connect access, refresh connected workouts, restart the app, and verify that the session is still there
