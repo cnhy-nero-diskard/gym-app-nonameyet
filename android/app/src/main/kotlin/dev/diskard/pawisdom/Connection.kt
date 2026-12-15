@@ -1,15 +1,40 @@
 package dev.diskard.pawisdom
 
+import android.content.Context
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
-/** Device-level support for the Firebase connection: where its record lives. */
+/** Device-level support for the Firebase connection. */
 class Connection(private val activity: MainActivity) : MethodChannel.MethodCallHandler {
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             // Android excludes this folder from backup and device transfer.
             "recordDirectory" -> result.success(activity.noBackupFilesDir.absolutePath)
+            "restart" -> RestartActivity.restart(activity)
+            "clearProjectState" -> {
+                val project = call.argument<String>("project")
+                    ?: return result.error("project", "Project required", null)
+                clearProjectState(activity, project)
+                result.success(null)
+            }
             else -> result.notImplemented()
+        }
+    }
+
+    companion object {
+        /** Native preferences that hold per-account state, keyed "<name>/<project>/<uid>". */
+        val scopedPreferences = listOf("rest", "health_consent")
+
+        /** Removes every native preference of [project]. Safe to repeat. */
+        fun clearProjectState(context: Context, project: String) {
+            RestTimer.cancelProject(context, project)
+            for (file in scopedPreferences) {
+                val prefs = context.getSharedPreferences(file, Context.MODE_PRIVATE)
+                val edit = prefs.edit()
+                prefs.all.keys.filter { it.substringAfter('/', "").startsWith("$project/") }
+                    .forEach { edit.remove(it) }
+                edit.commit()
+            }
         }
     }
 }

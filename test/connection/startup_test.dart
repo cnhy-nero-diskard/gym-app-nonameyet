@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pawisdom/account.dart';
 import 'package:pawisdom/connection/config.dart';
 import 'package:pawisdom/connection/record.dart';
+import 'package:pawisdom/connection/session.dart';
 import 'package:pawisdom/connection/startup.dart';
 
 import 'fixtures.dart';
@@ -19,8 +20,11 @@ class Harness {
   final List<String?> files;
   final writes = <ConnectionRecord>[];
   final connects = <ClientConfig>[];
+  final cleanups = <ConnectionRecord>[];
+  int restarts = 0;
   Object? connectError;
   Object? saveError;
+  Object? cleanupError;
 
   Widget get app => MaterialApp(
     home: Startup(
@@ -36,6 +40,21 @@ class Harness {
         if (connectError case final error?) throw error;
       },
       pickFile: () async => files.removeAt(0),
+      session: (record) => ConnectionSession(
+        record: record,
+        save: (record) async {
+          writes.add(record);
+          saved = Saved(record);
+        },
+        waitForPendingWrites: () async {},
+        restart: () async => restarts++,
+      ),
+      cleanup: (record) async {
+        cleanups.add(record);
+        if (cleanupError case final error?) throw error;
+        restarts++;
+      },
+      restart: () async => restarts++,
     ),
   );
 }
@@ -224,5 +243,89 @@ void main() {
     started.complete();
     await tester.pumpAndSettle();
     expect(find.byType(SignIn), findsOneWidget);
+  });
+
+  testWidgets('a disconnecting launch finishes cleanup before anything else', (
+    tester,
+  ) async {
+    final disconnecting = ConnectionRecord.connect(
+      null,
+      fixtureConfig,
+    ).beginDisconnect();
+    final h = Harness(saved: Saved(disconnecting));
+    await tester.pumpWidget(h.app);
+    await tester.pump();
+    expect(find.text('Finishing disconnect'), findsOneWidget);
+    await tester.pump();
+    expect(h.cleanups, [disconnecting]);
+    expect(h.restarts, 1);
+    expect(h.connects, isEmpty);
+    expect(find.byType(SignIn), findsNothing);
+    expect(find.text('Connect Firebase'), findsNothing);
+  });
+
+  testWidgets('a failed cleanup opens nothing and offers a restart', (
+    tester,
+  ) async {
+    final h = Harness(
+      saved: Saved(
+        ConnectionRecord.connect(null, fixtureConfig).beginDisconnect(),
+      ),
+    )..cleanupError = Exception('busy');
+    await tester.pumpWidget(h.app);
+    await tester.pumpAndSettle();
+    expect(find.text('Could not finish disconnecting'), findsOneWidget);
+    expect(h.connects, isEmpty);
+    await tester.tap(find.text('Restart and try again'));
+    expect(h.restarts, 1);
+  });
+
+  testWidgets('a failed setup can switch projects through a restart', (
+    tester,
+  ) async {
+    final h = Harness(files: [googleServices()])
+      ..connectError = FirebaseException(plugin: 'app-check', code: 'failed');
+    await tester.pumpWidget(h.app);
+    await tester.pumpAndSettle();
+    await choose(tester);
+    await tester.tap(find.text('Connect'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use a different project'));
+    await tester.pumpAndSettle();
+    expect(find.text('Disconnect $fixtureProject?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Disconnect'));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    expect(h.writes.map((r) => r.phase), [
+      ConnectionPhase.connected,
+      ConnectionPhase.disconnecting,
+    ]);
+    expect(h.restarts, 1);
+    expect(h.connects, [fixtureConfig]);
+  });
+
+  testWidgets('a repaired connection can still switch projects', (
+    tester,
+  ) async {
+    final h = Harness(
+      saved: Saved(ConnectionRecord.connect(null, fixtureConfig)),
+    )..connectError = FirebaseException(plugin: 'app-check', code: 'failed');
+    await tester.pumpWidget(h.app);
+    await tester.pumpAndSettle();
+    h.connectError = null;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SignIn), findsOneWidget);
+    expect(h.connects, [fixtureConfig, fixtureConfig]);
+    expect(find.text('Use a different project'), findsOneWidget);
+    await tester.tap(find.text('Use a different project'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Disconnect'));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    expect(h.writes.single.phase, ConnectionPhase.disconnecting);
+    expect(h.restarts, 1);
   });
 }

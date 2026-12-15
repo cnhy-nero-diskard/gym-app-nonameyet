@@ -122,7 +122,7 @@ void main() {
       await ConnectionStore(dir).save(connected);
       final failing = ConnectionStore(
         dir,
-        beforeReplace: () async => throw const FileSystemException('killed'),
+        beforeReplace: (_) async => throw const FileSystemException('killed'),
       );
       await expectLater(
         failing.save(disconnecting),

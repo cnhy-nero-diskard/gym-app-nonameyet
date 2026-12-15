@@ -30,7 +30,10 @@ class ConnectionSession extends ChangeNotifier {
     required this.waitForPendingWrites,
     required this.restart,
     this.timeout = const Duration(seconds: 15),
+    this.checkpoint = _none,
   });
+
+  static Future<void> _none(String step) async {}
 
   ConnectionRecord record;
   final Future<void> Function(ConnectionRecord record) save;
@@ -41,6 +44,9 @@ class ConnectionSession extends ChangeNotifier {
 
   /// How long disconnect waits for pending writes.
   final Duration timeout;
+
+  /// Marks steps for device tests; see `checkpoint` in debug.dart.
+  final Future<void> Function(String step) checkpoint;
 
   Generation _generation = Generation.first();
   DisconnectStage _stage = DisconnectStage.none;
@@ -107,6 +113,7 @@ class ConnectionSession extends ChangeNotifier {
     record = next;
     _stage = DisconnectStage.disconnecting;
     notifyListeners();
+    await checkpoint('disconnect:saved');
     try {
       await restart();
     } catch (_) {

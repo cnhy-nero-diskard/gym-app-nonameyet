@@ -6,6 +6,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 
 import 'config.dart';
+import 'debug.dart';
 
 /// Whether this build talks to the local Auth and Firestore emulators.
 const useEmulators = bool.fromEnvironment('USE_FIREBASE_EMULATORS');
@@ -64,15 +65,46 @@ Future<FirebaseApp>? _defaultApp;
 Future<FirebaseApp> _initializeOnce(FirebaseOptions options) =>
     _defaultApp ??= Firebase.initializeApp(options: options);
 
-/// Starts Firebase for a saved configuration and binds its services once the
-/// default app's options match it. Safe to call again to retry App Check.
-Future<FirebaseServices> connectProject(ClientConfig config) async {
+/// Initializes the default app from a saved configuration and binds its
+/// services once its options match. Never binds another configuration.
+Future<FirebaseServices> _bindProject(ClientConfig config) async {
   final app = await _initializeOnce(optionsFor(config));
   if (!optionsMatch(app.options, config)) throw const OptionsMismatch();
-  final services = _bound ?? FirebaseServices._(app);
-  await activateAppCheck(services.appCheck);
-  return _bound = services;
+  if (_bound case final bound?) {
+    if (!identical(bound.app, app)) throw const OptionsMismatch();
+    return bound;
+  }
+  final services = FirebaseServices._(app);
+  if (connectionEmulatorHost.isNotEmpty) {
+    await services.auth.useAuthEmulator(
+      connectionEmulatorHost,
+      9099,
+      automaticHostMapping: false,
+    );
+    services.firestore.useFirestoreEmulator(
+      connectionEmulatorHost,
+      8080,
+      automaticHostMapping: false,
+    );
+  }
+  _bound = services;
+  await checkpoint('connect:bound ${config.projectId}');
+  return services;
 }
+
+/// Starts Firebase for a saved configuration, binds its services and
+/// activates App Check. Safe to call again to retry App Check: the services
+/// stay bound, so a failed setup can still check its pending writes.
+Future<FirebaseServices> connectProject(ClientConfig config) async {
+  final services = await _bindProject(config);
+  await checkpoint('connect:app-check');
+  await activateAppCheck(services.appCheck);
+  return services;
+}
+
+/// Starts Firebase for cleanup only: no App Check and no network use.
+Future<FirebaseServices> startForCleanup(ClientConfig config) =>
+    _bindProject(config);
 
 /// Firebase AI Logic requires App Check. Release builds attest with Play
 /// Integrity; other builds use a debug token registered in the console.

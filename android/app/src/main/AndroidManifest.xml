@@ -23,6 +23,9 @@
             </intent-filter>
         </activity-alias>
         <receiver android:name=".RestReceiver" android:exported="false" />
+        <!-- Restarts the app in a fresh process after a Firebase configuration change. -->
+        <activity android:name=".RestartActivity" android:process=":restart" android:exported="false"
+            android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

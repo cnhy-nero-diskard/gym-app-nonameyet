@@ -168,7 +168,7 @@ class ConnectionStore {
 
   /// Runs after the temporary file is synced and before it replaces the
   /// record. Tests use it to stop a save midway.
-  final Future<void> Function()? beforeReplace;
+  final Future<void> Function(ConnectionRecord record)? beforeReplace;
 
   File get _file => File('${directory.path}/connection.json');
   File get _temporary => File('${directory.path}/connection.json.tmp');
@@ -200,7 +200,7 @@ class ConnectionStore {
     } finally {
       await handle.close();
     }
-    await beforeReplace?.call();
+    await beforeReplace?.call(record);
     await _temporary.rename(_file.path);
   }
 }
