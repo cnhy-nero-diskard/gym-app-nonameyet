@@ -70,7 +70,7 @@ class RestTimer(private val activity: MainActivity) : MethodChannel.MethodCallHa
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
-        val owner = call.argument<String>("owner") ?: return result.error("owner", "Account required", null)
+        val owner = Connection.owner(call) ?: return result.error("owner", "Project and account required", null)
         val session = call.argument<String>("session") ?: ""
         val exact = Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()
         try {

@@ -365,7 +365,7 @@ class _LiveNoteState extends State<LiveNote> {
         activities.length == 1 &&
         lines.where((l) => l['text'].toString().trim().isNotEmpty).length == 1;
     unawaited(
-      RestTimer.clear(widget.store.owner.id, sessionId).catchError(showProblem),
+      RestTimer.clear(widget.store.localKey, sessionId).catchError(showProblem),
     );
     final finished = <String, dynamic>{
       ...draft,
@@ -505,7 +505,7 @@ class _LiveNoteState extends State<LiveNote> {
         if (ready)
           RestTimer(
             key: ValueKey(sessionId),
-            owner: widget.store.owner.id,
+            owner: widget.store.localKey,
             session: sessionId,
             onStart: startRest,
           ),

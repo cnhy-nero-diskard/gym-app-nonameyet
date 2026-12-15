@@ -25,7 +25,7 @@ class ConnectedWorkouts extends ChangeNotifier {
   String? message;
 
   Future<T?> invoke<T>(String method, [Json extra = const {}]) =>
-      channel.invokeMethod<T>(method, {'owner': store.owner.id, ...extra});
+      channel.invokeMethod<T>(method, {'owner': store.localKey, ...extra});
   void changed() {
     if (!closed) notifyListeners();
   }

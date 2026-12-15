@@ -25,6 +25,15 @@ class Connection(private val activity: MainActivity) : MethodChannel.MethodCallH
         /** Native preferences that hold per-account state, keyed "<name>/<project>/<uid>". */
         val scopedPreferences = listOf("rest", "health_consent")
 
+        private val scopedOwner = Regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]/[^/]+$")
+
+        /**
+         * The calling account's key, "<project>/<uid>". The same UID can exist in another
+         * project, and a key without a project belongs to a personal build: never write one.
+         */
+        fun owner(call: MethodCall): String? =
+            call.argument<String>("owner")?.takeIf(scopedOwner::matches)
+
         /** Removes every native preference of [project]. Safe to repeat. */
         fun clearProjectState(context: Context, project: String) {
             RestTimer.cancelProject(context, project)

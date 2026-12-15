@@ -1,6 +1,11 @@
 # Shared helpers for the host-driven Android checks in tool/test_*_device.sh. Source it from
 # the repository root; it picks the device (ANDROID_SERIAL, or the first attached) and
 # expects the Auth and Firestore emulators on this machine's ports 9099 and 8080.
+#
+# Software rendering makes the timing these checks rely on unreliable, so they refuse an
+# emulator rendering with SwiftShader. Cold-boot it on the host GPU instead:
+#   emulator -avd <avd> -no-snapshot -gpu host -feature GuestAngle
+# PAWISDOM_ALLOW_SOFTWARE_GPU=1 accepts a software renderer anyway.
 # shellcheck shell=bash
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$root"
@@ -10,6 +15,16 @@ serial="${ANDROID_SERIAL:-$(adb devices | awk 'NR > 1 && $2 == "device" { print 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 dev() { adb -s "$serial" "$@"; }
+
+# SurfaceFlinger's renderer fields: a GLES line, or the Vulkan RenderEngine's name with GuestAngle.
+renderer="$(dev shell dumpsys SurfaceFlinger 2>/dev/null | tr -d '\r' | grep -E 'GLES:|RE Vulkan|^[[:space:]]*Name: ')"
+if grep -qiE 'swiftshader|lavapipe|llvmpipe|swangle' <<<"$renderer" && [[ "${PAWISDOM_ALLOW_SOFTWARE_GPU:-0}" != 1 ]]; then
+  echo "$serial renders in software:" >&2
+  echo "$renderer" >&2
+  echo "Restart it with -no-snapshot -gpu host -feature GuestAngle, or set PAWISDOM_ALLOW_SOFTWARE_GPU=1." >&2
+  exit 3
+fi
+echo "Renderer on $serial: $(grep -E 'GLES:|Name: ' <<<"$renderer" | head -1 | sed 's/^[[:space:]]*//')"
 
 failures=0
 run="$(date +%s)" # unique accounts, in case the emulators kept earlier ones
@@ -142,6 +157,56 @@ sign_in() { # email
   dev shell input keyevent 4
   tap 'Sign in'
   wait_text 'Today'
+}
+
+set_rest_duration() { # seconds
+  tap 'Rest duration' || return 1
+  tap 'Seconds (1–3600)' || return 1
+  dev shell input keyevent 123 # end of the field
+  for _ in 1 2 3 4; do dev shell input keyevent 67; done
+  dev shell input text "$1"
+  tap 'Save'
+}
+
+# The emulators' REST APIs, as an admin. Values only ever go to localhost.
+emulator() { # method path [json]
+  curl -sS -X "$1" "http://127.0.0.1:${2}" -H 'Authorization: Bearer owner' \
+    -H 'Content-Type: application/json' ${3:+--data-binary "$3"}
+}
+create_user() { # project uid email
+  emulator POST "9099/identitytoolkit.googleapis.com/v1/projects/$1/accounts" \
+    "{\"localId\":\"$2\",\"email\":\"$3\",\"password\":\"demo-password-1\"}" >/dev/null
+}
+uid_of() { # project email
+  emulator POST "9099/identitytoolkit.googleapis.com/v1/projects/$1/accounts:lookup" \
+    "{\"email\":[\"$2\"]}" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["users"][0]["localId"])'
+}
+document() { # project path: prints the document's JSON, or nothing
+  emulator GET "8080/v1/projects/$1/databases/(default)/documents/$2" | grep -v '"error"' || true
+}
+set_document() { # project path json-fields
+  emulator PATCH "8080/v1/projects/$1/databases/(default)/documents/$2" "{\"fields\":$3}" >/dev/null
+}
+
+# Native preferences, as "<key>=<value>" lines.
+prefs() { # file
+  dev exec-out run-as "$pkg" cat "shared_prefs/$1.xml" 2>/dev/null | python3 -I -c '
+import sys, xml.etree.ElementTree as ET
+data = sys.stdin.read()
+if data.strip():
+    for node in ET.fromstring(data):
+        print("%s=%s" % (node.get("name"), node.get("value", node.text or "")))'
+}
+# Adds one integer preference while the app is stopped.
+put_int_pref() { # file key value
+  local xml
+  xml="$(dev exec-out run-as "$pkg" cat "shared_prefs/$1.xml" 2>/dev/null)"
+  xml="$(printf '%s' "${xml:-<map></map>}" | python3 -I -c '
+import sys, xml.etree.ElementTree as ET
+root = ET.fromstring(sys.stdin.read())
+ET.SubElement(root, "int", name=sys.argv[1], value=sys.argv[2])
+sys.stdout.write("<?xml version=\x271.0\x27 encoding=\x27utf-8\x27 standalone=\x27yes\x27 ?>\n" + ET.tostring(root, encoding="unicode"))' "$2" "$3")"
+  dev shell "run-as $pkg sh -c 'mkdir -p shared_prefs && echo $(printf '%s' "$xml" | base64 | tr -d '\n') | base64 -d > shared_prefs/$1.xml'"
 }
 
 finish() {

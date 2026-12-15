@@ -4,6 +4,8 @@
 #   - a failed setup, then a different project
 #   - a repaired connection, then a different project
 #   - process death at every disconnect and cleanup step and phase write
+#   - the same UID in two projects: rest timer and AI settings stay with their project,
+#     including after a restart
 #
 # It installs a debug build whose saved-record connections use the Auth and Firestore
 # emulators, which serve two demo projects. It clears the app's data on the device, so use
@@ -18,6 +20,13 @@ source "$(dirname "$0")/device_checks.sh"
 
 flutter build apk --debug --dart-define=CONNECTION_EMULATOR_HOST="${EMULATOR_HOST:-10.0.2.2}" || exit 1
 dev install -r build/app/outputs/flutter-apk/app-debug.apk >/dev/null || exit 1
+
+# Checks B's own state for the shared UID: none of A's.
+expect_b_alone() { # label
+  wait_text '90 s' && pass "$1: B has its own rest duration"
+  tap 'AI settings' && wait_text $'Jev API key\nNo key saved' && pass "$1: B has no AI key"
+  dev shell input keyevent 4
+}
 
 echo "== A → B → A, each project in a fresh process"
 reset
@@ -100,5 +109,37 @@ for step in 'replace disconnecting' 'disconnect:saved' 'cleanup:initialized' \
   fi
 done
 
+
+echo "== the same UID in two projects"
+reset
+uid="same-$run"
+# The Auth emulator serves every app from the project it started with, so this one account is
+# the same UID in both demo projects. Firestore keeps each project's data apart.
+create_user demo-fitness-journal "$uid" "same-$run@example.com"
+set_document demo-pawisdom-a "users/$uid/settings/ai" '{"typesafeApiKey":{"stringValue":"jev-test-key-AAAA"}}'
+open_project a
+sign_in "same-$run@example.com"
+set_rest_duration 45
+wait_text '45 s' && pass 'A saves its rest duration'
+if prefs rest | grep -qx "duration/demo-pawisdom-a/$uid=45"; then
+  pass "A's rest duration is keyed by project and UID"
+else
+  fail "A's rest duration is not keyed by project and UID: $(prefs rest | tr '\n' ' ')"
+fi
+tap 'AI settings' && wait_text $'Jev API key\n••••AAAA' && pass "A shows its own AI key"
+dev shell input keyevent 4
+tap 'Disconnect project' && tap 'Disconnect'
+expect_setup_after_disconnect demo-pawisdom-a 'A with the shared UID'
+if prefs rest | grep -q 'demo-pawisdom-a/'; then fail "A's rest state outlived its disconnect"; else pass "disconnect removed A's rest state"; fi
+open_project b
+sign_in "same-$run@example.com"
+expect_b_alone 'B'
+# A's state, put back under A's key, stays A's: B sees none of it after a restart either.
+stop
+put_int_pref rest "duration/demo-pawisdom-a/$uid" 45
+launch
+wait_log 'ready demo-pawisdom-b'
+wait_text 'Today'
+expect_b_alone 'B after a restart'
 
 finish
