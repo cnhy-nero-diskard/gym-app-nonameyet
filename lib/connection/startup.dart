@@ -24,6 +24,7 @@ class Startup extends StatefulWidget {
     this.save = _saveDevice,
     this.connect = connectProject,
     this.pickFile = pickConfigurationFile,
+    this.startDiscovery,
   });
 
   /// What a connected launch shows: sign-in, then the journal.
@@ -32,6 +33,7 @@ class Startup extends StatefulWidget {
   final Future<void> Function(ConnectionRecord record) save;
   final Future<void> Function(ClientConfig config) connect;
   final PickFile pickFile;
+  final StartDiscovery? startDiscovery;
 
   @override
   State<Startup> createState() => _StartupState();
@@ -114,6 +116,7 @@ class _StartupState extends State<Startup> {
       ),
       _Stage.setup => Setup(
         pickFile: widget.pickFile,
+        startDiscovery: widget.startDiscovery ?? startPlatformDiscovery,
         onConfirmed: _confirmed,
         notice: record?.phase == ConnectionPhase.disconnected
             ? 'Pawisdom is disconnected. Connect a Firebase project to continue.'

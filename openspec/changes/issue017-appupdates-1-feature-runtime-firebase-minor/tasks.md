@@ -9,7 +9,7 @@
 
 - [x] 2.1 Add shared configuration parsing and a private connection record with phases and atomic replacement. Unit-test multiple clients, wrong package, malformed IDs, missing fields, interrupted saves, every phase transition and reload.
 - [x] 2.2 Gate startup on saved configuration or setup and add file import. Initialize the default app once per process and bind services only after its options match the record. Widget-test cancellation, confirmation, retry and independent email sign-in. Run emulator navigation tests.
-- [ ] 2.3 Add Google authorization and paginated Management API discovery. Test denial, missing apps, successful getConfig, mismatched responses and token cleanup on all exits with fakes.
+- [x] 2.3 Add Google authorization and paginated Management API discovery. Test denial, missing apps, successful getConfig, mismatched responses and token cleanup on all exits with fakes.
 - [ ] 2.4 Update README setup steps and verify both paths reach sign-in on a prepared project without a shared backend.
 
 ## 3. Protect existing installations
