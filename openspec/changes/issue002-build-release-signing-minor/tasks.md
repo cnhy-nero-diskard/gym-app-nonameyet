@@ -128,7 +128,8 @@
   Done 2026-12-15: the owner signed in on the release build and the journal loaded. **Create an account** showed an error, and the account list still held only the owner.
 - [x] 6.3 Log a full workout, force-stop the app and reopen it. Verify that the workout is still there
   Done 2026-12-15: on the release build (0.1.0+3), the owner logged a workout, force-stopped the app and reopened it. The workout was still there.
-- [ ] 6.4 Import an Arboleaf `.xlsx` export, restart the app, and verify that the weights are still there
+- [x] 6.4 Import an Arboleaf `.xlsx` export, restart the app, and verify that the weights are still there
+  Done 2026-12-15: on the release build (0.1.0+3), the owner imported an Arboleaf `.xlsx` export and restarted the app. The weights were still there.
 - [x] 6.5 Grant Health Connect access, refresh connected workouts, restart the app, and verify that the session is still there
   Done 2026-12-15: on the release build (0.1.0+3), the owner granted Health Connect and refreshed connected workouts. The session was still there after a restart.
 - [x] 6.6 With a Jev key saved, enter `Cable lateral raise 5kg 10rps (painful but no lingering aches)` and verify that it shows `via jev-1.14.0`
