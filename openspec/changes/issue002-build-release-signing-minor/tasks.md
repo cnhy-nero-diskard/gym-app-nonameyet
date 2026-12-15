@@ -128,7 +128,8 @@
 - [ ] 6.4 Import an Arboleaf `.xlsx` export, restart the app, and verify that the weights are still there
 - [ ] 6.5 Grant Health Connect access, refresh connected workouts, restart the app, and verify that the session is still there
 - [ ] 6.6 With a Jev key saved, enter `Cable lateral raise 5kg 10rps (painful but no lingering aches)` and verify that it shows `via jev-1.14.0`
-- [ ] 6.7 Remove the Jev key and enter the same line. Verify that it shows `via gemini-3.1-flash-lite`. If App Check rejects it, link `pawisdom` in Play Console as `docs/release.md` describes and repeat (spec: "Sideloaded release build")
+- [x] 6.7 Remove the Jev key and enter the same line. Verify that it shows `via gemini-3.1-flash-lite`. If App Check rejects it, link `pawisdom` in Play Console as `docs/release.md` describes and repeat (spec: "Sideloaded release build")
+  Done 2026-12-15: the owner confirmed on their phone that the Gemini fallback answers in the sideloaded release with Play Integrity App Check.
 - [ ] 6.8 In airplane mode, verify that `Bench press 10kg 12x12rps` completes without a retry, and that `Bench press 10kg 12x12rps (easy)` offers **Retry interpretation** and completes after reconnecting
 - [ ] 6.9 Build the next personal release with a higher `--build-number` and install it over the first with `adb install -r`. Verify that it installs as an update and the owner stays signed in with Health Connect access intact (spec: "Update over an earlier release")
 
