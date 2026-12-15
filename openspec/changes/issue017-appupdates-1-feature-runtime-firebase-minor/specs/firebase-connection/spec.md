@@ -33,7 +33,7 @@ Both paths SHALL require a matching Android client with consistent project ID, a
 - **THEN** the same project remains selected and existing journal data stays accessible to the same authenticated account
 
 ### Requirement: Project isolation
-Disconnect SHALL stop every writer before checking pending writes, then sign out and remove the active connection. No project SHALL expose another project's pending writes, cached workouts or credentials.
+Disconnect SHALL stop every writer before checking pending writes, then sign out and remove the active connection. No project SHALL expose another project's pending writes, cached workouts or credentials. Changing the active project SHALL never reuse Firebase services initialized for another configuration.
 
 #### Scenario: Pending offline edits
 - **WHEN** a user attempts to disconnect with unsynced changes
@@ -46,3 +46,7 @@ Disconnect SHALL stop every writer before checking pending writes, then sign out
 #### Scenario: Same account identifier in two projects
 - **WHEN** the user disconnects and connects a different project with the same user ID
 - **THEN** only the new project's data and AI settings appear, including after restart
+
+#### Scenario: Switching back and forth
+- **WHEN** the user switches from one project to another and back, or connects a different project after a failed setup or an interrupted disconnect
+- **THEN** each project starts in a fresh process and its services and journal use only the confirmed project
