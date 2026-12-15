@@ -33,12 +33,17 @@ pass() { echo "ok    $*"; }
 
 
 # Demo projects. The values only have the right shape; the emulators accept any key.
-config() { # a|b
+config() { # a|b|legacy
   python3 -I -c 'import json,sys
-n = {"a": "111111111111", "b": "222222222222"}[sys.argv[1]]
-print(json.dumps({"projectId": "demo-pawisdom-" + sys.argv[1], "projectNumber": n,
-  "appId": "1:%s:android:%s" % (n, (sys.argv[1] * 4 + n[:4]) * 2),
-  "apiKey": "AIza" + sys.argv[1].upper() * 35}))' "$1"
+key = sys.argv[1]
+if key == "legacy":
+  print(json.dumps({"projectId": "demo-fitness-journal", "projectNumber": "123456789",
+    "appId": "1:123456789:android:abcdef", "apiKey": "AIza" + "D" * 35}))
+else:
+  n = {"a": "111111111111", "b": "222222222222"}[key]
+  print(json.dumps({"projectId": "demo-pawisdom-" + key, "projectNumber": n,
+    "appId": "1:%s:android:%s" % (n, (key * 4 + n[:4]) * 2),
+    "apiKey": "AIza" + key.upper() * 35}))' "$1"
 }
 seed() { # phase a|b|- [importedCompiled] [persistenceSafe] [journalOpened]
   local body

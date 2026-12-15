@@ -93,6 +93,24 @@ void main() {
       },
     );
 
+    test('migration uncertainty survives a full A to B to A switch', () {
+      final a = ConnectionRecord.migrate(
+        null,
+        fixtureConfig,
+      ).completeMigration();
+      final disconnectedA = a.beginDisconnect().finishDisconnect();
+      final b = ConnectionRecord.connect(
+        disconnectedA,
+        otherConfig,
+      ).markJournalOpened();
+      final disconnectedB = b.beginDisconnect().finishDisconnect();
+      final returnedA = ConnectionRecord.connect(disconnectedB, fixtureConfig);
+
+      expect(returnedA.config, fixtureConfig);
+      expect(returnedA.importedCompiled, isTrue);
+      expect(returnedA.persistenceSafetyEstablished, isFalse);
+    });
+
     test(
       'an unopened replacement can be abandoned without clearing old cache',
       () {
