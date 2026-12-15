@@ -128,7 +128,8 @@
   Done 2026-12-15: the owner signed in on the release build and the journal loaded. **Create an account** showed an error, and the account list still held only the owner.
 - [ ] 6.3 Log a full workout, force-stop the app and reopen it. Verify that the workout is still there
 - [ ] 6.4 Import an Arboleaf `.xlsx` export, restart the app, and verify that the weights are still there
-- [ ] 6.5 Grant Health Connect access, refresh connected workouts, restart the app, and verify that the session is still there
+- [x] 6.5 Grant Health Connect access, refresh connected workouts, restart the app, and verify that the session is still there
+  Done 2026-12-15: on the release build (0.1.0+3), the owner granted Health Connect and refreshed connected workouts. The session was still there after a restart.
 - [ ] 6.6 With a Jev key saved, enter `Cable lateral raise 5kg 10rps (painful but no lingering aches)` and verify that it shows `via jev-1.14.0`
 - [x] 6.7 Remove the Jev key and enter the same line. Verify that it shows `via gemini-3.1-flash-lite`. If App Check rejects it, link `pawisdom` in Play Console as `docs/release.md` describes and repeat (spec: "Sideloaded release build")
   Done 2026-12-15: the owner confirmed on their phone that the Gemini fallback answers in the sideloaded release with Play Integrity App Check.
