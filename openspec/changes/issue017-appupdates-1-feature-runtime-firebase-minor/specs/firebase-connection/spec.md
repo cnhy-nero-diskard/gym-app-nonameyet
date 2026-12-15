@@ -46,7 +46,8 @@ Disconnect SHALL stop every writer before checking pending writes, then sign out
 
 #### Scenario: Late writes during disconnect
 - **WHEN** a model response, debounced preview or listener callback completes after disconnect has begun
-- **THEN** it writes nothing, and a disconnect that cannot settle in time keeps the connection
+- **THEN** it writes nothing, including after a disconnect that cannot settle in time keeps the connection
+- **AND** the kept connection resumes listeners and pending retries once, without stale or duplicate writes
 
 #### Scenario: Same account identifier in two projects
 - **WHEN** the user disconnects and connects a different project with the same user ID
