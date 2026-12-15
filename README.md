@@ -22,12 +22,25 @@ The Android emulator reaches the host at `10.0.2.2`. Set `EMULATOR_HOST` with an
 
 Pawisdom brings its own infrastructure: everyone runs it on their own Firebase project, with their own keys and billing. There is no shared backend. The owner's project, `pawisdom` (Firestore in `asia-southeast1`), is owner-only: once an owner's account exists, sign-ups are turned off.
 
-To set up yours:
-1. Create a Firebase project. Enable email/password authentication, and create a Firestore database.
-2. Register an Android app with the package `dev.diskard.pawisdom`.
-3. Deploy the included rules with `firebase deploy --only firestore:rules --project <your-project>`.
+### Prepare a project
 
-Supply the Android app's Firebase client configuration in a local JSON file named `firebase-client.local.json`. Git ignores it, so don't commit it. The file holds `FIREBASE_PROJECT_ID`, `FIREBASE_APP_ID`, `FIREBASE_API_KEY` and `FIREBASE_SENDER_ID`. The values come from `firebase apps:sdkconfig ANDROID <app-id> --project <your-project>`: the project ID, the `mobilesdk_app_id`, the `current_key` and the project number.
+1. Create a Firebase project. Enable email/password authentication, and create a Firestore database.
+2. Register an Android app with the package `dev.diskard.pawisdom`, and add the release certificate's SHA-256 to it ([docs/release.md](docs/release.md#register-the-release-certificate)).
+3. Deploy the included rules with `firebase deploy --only firestore:rules --project <your-project>`.
+4. Enable Firebase AI Logic and App Check if you want the Gemini fallback ([docs/release.md](docs/release.md#app-check-with-play-integrity-sideloaded-apks)).
+
+### Connect the app
+
+A build without compiled Firebase configuration opens **Connect Firebase** on first launch. Either path validates the same four values: the project ID, the project number, the Android app ID and its API key. It then shows the project's identity for you to confirm.
+
+- **Find my projects with Google** asks Google for read-only access (`firebase.readonly`) to the Firebase projects your account can open, only when you tap it. Choose your project, and Pawisdom reads that project's Android app configuration through the Firebase Management API. It keeps no Google token and requests no offline access. Google may remember that you allowed access: remove Pawisdom under **Third-party apps & services** at [myaccount.google.com/permissions](https://myaccount.google.com/permissions) to revoke it. This path needs the publisher's OAuth client ([docs/release.md](docs/release.md#publisher-oauth-client)).
+- **Choose google-services.json** reads a file you download from the Firebase console under Project settings → Your apps → `dev.diskard.pawisdom`. It needs no Google access, and the file never leaves the device. A file with several apps is fine: Pawisdom picks the one for `dev.diskard.pawisdom` and refuses a file with none, or with more than one.
+
+After you confirm, Pawisdom saves only those four values, in private storage that Android excludes from backup. Journal sign-in stays separate: sign in or create an account with your email and password for that project. Later launches reuse the saved project without asking Google again.
+
+### Develop against your project
+
+For development, a personal build can still compile the configuration in. Write the Android app's client configuration to `firebase-client.local.json`. Git ignores it, so don't commit it. The file holds `FIREBASE_PROJECT_ID`, `FIREBASE_APP_ID`, `FIREBASE_API_KEY` and `FIREBASE_SENDER_ID`. The values come from `firebase apps:sdkconfig ANDROID <app-id> --project <your-project>`: the project ID, the `mobilesdk_app_id`, the `current_key` and the project number.
 
 ```sh
 flutter run --dart-define-from-file=firebase-client.local.json
@@ -77,7 +90,7 @@ Firebase AI Logic requires App Check:
 
 **Terms and monitoring.** Leave Firebase AI Logic monitoring off in the console. The app never turns it on. On `pawisdom`, the fallback runs on the Spark plan under the Gemini API's unpaid-service terms, which allow prompts to be used for product improvement and human review. The owner accepts this as the project's only user.
 
-**Owner-only project.** `pawisdom` is owner-only, and sign-ups are turned off once the owner's account exists. Anyone else uses their own Firebase project and signing key, building from source with their own config until the app can connect to a project at runtime ([#17](https://github.com/cnhy-nero-diskard/pawisdom/issues/17)). Their notes, Gemini quota and terms are then their own. Personal builds carry their project's client config, so they are installed only on their owner's devices and never published ([docs/release.md](docs/release.md#distribution)).
+**Owner-only project.** `pawisdom` is owner-only, and sign-ups are turned off once the owner's account exists. Anyone else connects the app to their own Firebase project at runtime ([Connect the app](#connect-the-app)), or builds from source with their own config and signing key. Their notes, Gemini quota and terms are then their own. Personal builds carry their project's client config, so they are installed only on their owner's devices and never published ([docs/release.md](docs/release.md#distribution)).
 
 **What leaves the device.** A request carries only:
 

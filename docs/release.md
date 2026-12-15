@@ -198,6 +198,60 @@ A personal build carries its project's client configuration, and anyone with the
 
 In the app, **Create an account** now ends in an error, and the console lists no new user.
 
+## Runtime Firebase connection
+
+A public build carries no Firebase configuration. On first launch it asks its user to connect their own project, either through Google discovery or by choosing a `google-services.json` file. The README covers what users see ([Connect the app](../README.md#connect-the-app)). This section covers what the publisher sets up once, and what each user's project needs.
+
+### Publisher OAuth client
+
+Google discovery needs one Android OAuth client, registered by whoever signs the public APK. Android matches it by package name and signing certificate, so the APK carries no client ID and no secret. Nothing in this section is private configuration, and none of it goes into the repository or the APK.
+
+Do these steps once, in a Google Cloud project you control (the examples use `pawisdom`). They change live settings, so do them yourself or approve each one.
+
+1. **Enable the Firebase Management API.** In the Cloud console, open APIs & Services → Enable APIs and services → **Firebase Management API** → Enable. Discovery calls it with each user's own token. Google counts those requests against this project's quota, because it owns the OAuth client. The API has no charge.
+2. **Configure the consent screen.** Open Google Auth Platform (APIs & Services → OAuth consent screen):
+   - **Branding:** app name `Pawisdom`, a support email you read, and developer contact details. A logo, home page or privacy policy link makes the app subject to brand verification, so add them only when you're ready for it.
+   - **Audience:** user type **External**. While the publishing status is **Testing**, only the listed test users (up to 100) can grant access.
+   - **Data access:** add exactly one scope, `https://www.googleapis.com/auth/firebase.readonly`.
+3. **Create the Android client.** Under Clients → **Create client**, choose **Android**, enter the package `dev.diskard.pawisdom` and the release certificate's SHA-1. Read the SHA-1 from the keystore:
+
+   ```sh
+   keytool -list -v -keystore ~/.config/pawisdom/release/pawisdom-release.jks -alias pawisdom | grep SHA1
+   ```
+
+   Debug builds sign with a different key. To try discovery from a debug build, create a second Android client with the debug SHA-1 (`keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android`), and delete it when you're done.
+
+Pawisdom requests the scope only when the user taps **Find my projects with Google**. It asks for no offline access and keeps the access token in memory only. It clears the token from the device's cache when discovery finishes, fails or is cancelled.
+
+### Consent review
+
+`firebase.readonly` grants read access to **every** Firebase project the Google account can open, not only the one the user picks. The consent screen says so, and so does setup. Before the first public release:
+
+1. In Data access, check how the console classifies `firebase.readonly`. If it's marked **sensitive** or **restricted**, submit the app for verification and wait for approval before moving the publishing status to **In production**. Until then, discovery works only for test users, and file import works for everyone.
+2. Keep the scope list to that one scope. Adding scopes restarts verification.
+3. Tell users how to revoke access: remove Pawisdom under **Third-party apps & services** at [myaccount.google.com/permissions](https://myaccount.google.com/permissions). Google may keep the grant after Pawisdom discards its token, so a later discovery can skip the prompt.
+
+**Check the steps with a test account.** Use a Google account that isn't the owner's, listed as a test user, with access to one prepared test project and nothing else. Install a release build on a real phone signed in to that account, then:
+
+1. Tap **Find my projects with Google**. The consent screen names Pawisdom and read-only Firebase access.
+2. The project list shows only the test project. Choose it, confirm the identity and reach the email sign-in.
+3. Revoke access at myaccount.google.com/permissions. Disconnect, then try discovery again: Google asks for consent again.
+4. Deny consent once: setup explains it and still offers file import.
+
+Record the date, build and outcome in the pull request that enables public releases. Don't commit screenshots of the account or project.
+
+### Prepare a user's project
+
+Each user's project needs, before they connect it:
+
+- an Android app registered with package `dev.diskard.pawisdom`
+- the release certificate's SHA-256 on that app, for Play Integrity ([Register the release certificate](#register-the-release-certificate))
+- Authentication with **Email/Password** enabled
+- a Firestore database with the included rules deployed
+- for the Gemini fallback: Firebase AI Logic with the Gemini Developer API, monitoring off, and App Check with Play Integrity ([App Check with Play Integrity](#app-check-with-play-integrity-sideloaded-apks))
+
+Google discovery also needs the user's account to be able to open the project. File import needs only the project's `google-services.json`.
+
 ## Deploy Pawisdom on your own infrastructure
 
 Pawisdom never uses a shared backend. To run it yourself:
