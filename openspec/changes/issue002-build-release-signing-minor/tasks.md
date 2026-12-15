@@ -126,7 +126,8 @@
 - [x] 6.1 Run `tool/build_release.sh personal` with the real key, and verify that the check passes against the committed fingerprint
 - [x] 6.2 Uninstall the debug build and install the release with `adb install`. Sign in as the owner and verify that the journal loads. Then try **Create an account** with a new address, and verify that the app shows an error and the console lists no new user (spec: "Owner signs in", "Someone tries to create an account")
   Done 2026-12-15: the owner signed in on the release build and the journal loaded. **Create an account** showed an error, and the account list still held only the owner.
-- [ ] 6.3 Log a full workout, force-stop the app and reopen it. Verify that the workout is still there
+- [x] 6.3 Log a full workout, force-stop the app and reopen it. Verify that the workout is still there
+  Done 2026-12-15: on the release build (0.1.0+3), the owner logged a workout, force-stopped the app and reopened it. The workout was still there.
 - [ ] 6.4 Import an Arboleaf `.xlsx` export, restart the app, and verify that the weights are still there
 - [x] 6.5 Grant Health Connect access, refresh connected workouts, restart the app, and verify that the session is still there
   Done 2026-12-15: on the release build (0.1.0+3), the owner granted Health Connect and refreshed connected workouts. The session was still there after a restart.
