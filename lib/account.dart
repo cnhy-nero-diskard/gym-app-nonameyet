@@ -1,6 +1,8 @@
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 Future<void> connectFirebase() async {
@@ -42,6 +44,16 @@ Future<void> connectFirebase() async {
         ),
       );
     }
+    // Firebase AI Logic requires App Check. Release builds attest with Play
+    // Integrity; other builds use a debug token registered in the console.
+    const debugToken = String.fromEnvironment('APP_CHECK_DEBUG_TOKEN');
+    await FirebaseAppCheck.instance.activate(
+      providerAndroid: kReleaseMode
+          ? const AndroidPlayIntegrityProvider()
+          : const AndroidDebugProvider(
+              debugToken: debugToken == '' ? null : debugToken,
+            ),
+    );
   }
 }
 
@@ -96,7 +108,7 @@ class _SignInState extends State<SignIn> {
   Widget build(BuildContext context) {
     final action = creating ? 'Create account' : 'Sign in';
     return Scaffold(
-      appBar: AppBar(title: const Text('Workout journal')),
+      appBar: AppBar(title: const Text('Pawisdom')),
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [

@@ -1,4 +1,6 @@
-# Workout journal
+# Pawisdom
+
+Pawisdom is a personal fitness journal for logging workouts in freeform notes, reviewing sets and tracking progress.
 
 ## Run on an Android emulator
 
@@ -16,9 +18,26 @@ flutter run --dart-define=USE_FIREBASE_EMULATORS=true
 
 The Android emulator reaches the host at `10.0.2.2`. Set `EMULATOR_HOST` with another Dart define if you use an ADB reverse tunnel.
 
-## Use a Firebase project
+## Use your own Firebase project
 
-Register the Android package `dev.fitnessjournal.fitness_journal`, enable email/password authentication, and create a Firestore database. Deploy the included rules with `firebase deploy --only firestore:rules --project YOUR_PROJECT_ID`. Supply the Android app's Firebase client configuration with `--dart-define-from-file` using a local JSON file containing `FIREBASE_PROJECT_ID`, `FIREBASE_APP_ID`, `FIREBASE_API_KEY`, and `FIREBASE_SENDER_ID`.
+Pawisdom brings its own infrastructure: everyone runs it on their own Firebase project, with their own keys and billing. There is no shared backend. The owner's project, `pawisdom` (Firestore in `asia-southeast1`), is owner-only: once an owner's account exists, sign-ups are turned off.
+
+To set up yours:
+1. Create a Firebase project. Enable email/password authentication, and create a Firestore database.
+2. Register an Android app with the package `dev.diskard.pawisdom`.
+3. Deploy the included rules with `firebase deploy --only firestore:rules --project <your-project>`.
+
+Supply the Android app's Firebase client configuration in a local JSON file named `firebase-client.local.json`. Git ignores it, so don't commit it. The file holds `FIREBASE_PROJECT_ID`, `FIREBASE_APP_ID`, `FIREBASE_API_KEY` and `FIREBASE_SENDER_ID`. The values come from `firebase apps:sdkconfig ANDROID <app-id> --project <your-project>`: the project ID, the `mobilesdk_app_id`, the `current_key` and the project number.
+
+```sh
+flutter run --dart-define-from-file=firebase-client.local.json
+```
+
+[docs/release.md](docs/release.md) covers the rest:
+- your release key
+- release builds and their checks
+- App Check with Play Integrity
+- turning off sign-ups once your own account exists
 
 ## Check account isolation
 
@@ -30,31 +49,93 @@ The check creates two disposable emulator accounts, reopens their saved notes af
 
 ## Model-assisted review
 
-Run the Node backend behind HTTPS with a Firebase project ID in `GCLOUD_PROJECT` and an Ollama server reachable at `OLLAMA_URL` (default `http://127.0.0.1:11434`). Set `MODEL_ENDPOINT` as a Dart define for the Android client. The service verifies the signed-in user's Firebase ID token before sending the note and its context to the model.
+The app asks AI models to classify the phrases in a note line's comment, to propose one of your known exercises for a line with no name, and to pick a substitute when a station is busy. Local code still parses every name, weight, rep, unit and set count, and splits comments into verbatim phrases. A model only chooses among options the app supplies. Each annotation and accepted swap records the model that answered, and the preview shows it as `via <model>`. A line with no comment and a known exercise name completes without a request, even offline.
 
-For local development, run `ollama pull qwen2.5:1.5b`, start Ollama, then run the following with the Firebase emulators running.
+**Models.** Jev by TypeSafe AI, pinned to `jev-1.14.0`, answers first. Jev answers typed questions (yes/no and multiple choice) with probabilities, in about 100 ms, for $0.042 per million input tokens. That fits choosing among supplied options, and it cannot invent a phrase or an exercise the way free-text answers can. The version is pinned because the `jev-latest` alias would change answers silently. Gemini 3.1 Flash-Lite (`gemini-3.1-flash-lite`), through Firebase AI Logic and the Gemini Developer API, answers the same questions when:
+
+- the account has no Jev key
+- Jev is unreachable, rate-limited or failing after its retries
+- Jev returns an answer that doesn't match the questions
+
+When neither model answers, the line offers **Retry interpretation** and keeps its parsed values. The app calls both models directly from the phone. There is no hosted model service.
+
+**Jev key.** Each account pastes its own TypeSafe API key in **AI settings**, the sparkle icon in the app bar. The app checks the key with Jev and saves it only in that account's `users/{uid}/settings/ai` document. It shows only the last four characters. You can replace or remove the key there.
+
+No key is compiled into any build, committed or given to CI. The release check (`tool/check_apk.sh`) fails any APK that contains your local Jev key. A future public release will carry no Firebase config or keys. It gets only the signing key, and it uses Gemini until the user saves a key. The git-ignored `typesafe.local.json` holds a key for the developer benchmark only. The app never reads it.
+
+**Run with Firebase.** With `firebase-client.local.json` in place, run:
 
 ```sh
-cd backend
-npm ci
-GCLOUD_PROJECT=demo-fitness-journal FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 npm start
+flutter run --dart-define-from-file=firebase-client.local.json
 ```
 
-The debug emulator client uses host port 8787. Run `node backend/benchmark.mjs` from the repository root to measure the three synthetic example notes.
+Firebase AI Logic requires App Check:
 
-On the development Mac, the first representative note took 2.00 s and the next two took 0.49 s and 0.44 s. All three exercise names matched after case normalization. One of three contextual reviews needed a correction. The model placed “no lingering aches” in the during-exercise observation. The source note and local numeric sets stayed available. This run used 310 input and 129 output tokens with a local model and incurred $0 in provider usage charges.
+- **Debug builds** use the App Check debug provider. On first launch the SDK logs a debug token. Register it in the Firebase console under App Check → Apps → Manage debug tokens. To keep one registered token across reinstalls, pass it with `--dart-define=APP_CHECK_DEBUG_TOKEN=<token>` on debug runs. Keep it out of the file you build releases with, and delete tokens you no longer use.
+- **Release builds** use Play Integrity and never carry a debug token. A sideloaded release needs the release certificate registered, App Check set to accept apps from outside Google Play, and the Play Integrity API enabled ([docs/release.md](docs/release.md#app-check-with-play-integrity-sideloaded-apks)). Do it before 2027-01-21, when Firebase permanently enforces App Check for AI Logic. Until then the Gemini fallback may be rejected in a release build, but Jev still answers.
+- **Emulator mode** skips App Check and the Gemini fallback, so only Jev answers.
+
+**Terms and monitoring.** Leave Firebase AI Logic monitoring off in the console. The app never turns it on. On `pawisdom`, the fallback runs on the Spark plan under the Gemini API's unpaid-service terms, which allow prompts to be used for product improvement and human review. The owner accepts this as the project's only user.
+
+**Owner-only project.** `pawisdom` is owner-only, and sign-ups are turned off once the owner's account exists. Anyone else uses their own Firebase project and signing key, building from source with their own config until the app can connect to a project at runtime ([#17](https://github.com/cnhy-nero-diskard/pawisdom/issues/17)). Their notes, Gemini quota and terms are then their own. Personal builds carry their project's client config, so they are installed only on their owner's devices and never published ([docs/release.md](docs/release.md#distribution)).
+
+**What leaves the device.** A request carries only:
+
+- the note line being decided, or the planned exercise and its movement
+- the line's comment phrases
+- the options to choose from, with each question's instructions
+
+It never carries your account ID, email, other notes, history or saved rules. The Jev key is sent only to Jev, in the `Authorization` header.
+
+**Legacy backend.** `backend/` is the earlier Node service. It called Ollama at `OLLAMA_URL`, and the app reached it through the `MODEL_ENDPOINT` Dart define. The app no longer uses either. The service stays only because CI's required **Backend** check runs its tests, and a follow-up will remove it.
+
+**Benchmark.** To measure the three representative notes against Jev, save `{"TYPESAFE_API_KEY": "…"}` as `typesafe.local.json` in the repository root and run `dart run tool/decision_benchmark.dart`. It prints each note's latency, accepted context, answering model and input tokens. On 2026-12-14, from the development Mac, Jev (`jev-1.14.0`) answered all three representative notes:
+
+| Note | Latency | Input tokens | Classification |
+|---|---|---|---|
+| `Plated seated row 26.3x28.8x31.3kg 12x12x10rps (easy)` | 0.32 s | 450 | effort · easy |
+| `Bench press 10kg 12x12rps (nowhere close to 1 rep with 20kg)` | 0.26 s | 467 | none; the phrase stays in the comment |
+| `Cable lateral raise 5kg 10rps (painful but no lingering aches)` | 0.26 s | 592 | during · painful, after · no lingering aches |
+
+The three requests used 1,509 input tokens, an estimated $0.000063 at $0.042 per million input tokens. Output tokens are free. All three exercise names, weights, reps and set counts came from parsing on the device; Jev only classified the comment phrases. The earlier Ollama backend put "no lingering aches" in the during-exercise observation; Jev now places it after the exercise.
 
 ## Device checks
 
 **Android integration** runs daily at 18:17 UTC (02:17 Manila the next day). To run it on demand, choose Actions → Android integration → Run workflow, select the branch and confirm. Emulator startup and device tests run separately to keep pull requests fast. Check the run before merging risky device changes and link failures in follow-up issues.
 
-Start an Android virtual device and run this from the repository root. The script starts a loopback fixture on port 8787 for the offline review test, so stop any local model backend first. It uses disposable Firebase accounts and requires no live model.
+Start an Android virtual device and run this from the repository root. The tests inject a fake model decider, so the suite needs no key or live model. It uses disposable Firebase accounts.
 
 ```sh
 firebase emulators:exec --project demo-fitness-journal --only auth,firestore 'bash tool/test_device.sh'
 ```
 
 The Health Connect fixture check also accepts `HEALTH_FIXTURE_ORIGIN` as a Dart define. On a dedicated device, supply the origin of a synthetic one-hour session and grant exercise read permission. With `CHECK_HEART=true`, grant optional heart-rate access and provide one associated 118 BPM sample. The unavailable-device check uses `EXPECT_UNAVAILABLE=true`.
+
+## Build a release
+
+Release builds are signed with a dedicated release key and checked before anyone installs them. A release build without the key fails. It never falls back to the debug key.
+
+```sh
+export PAWISDOM_KEY_PROPERTIES="$HOME/.config/pawisdom/release/key.properties"
+tool/build_release.sh personal
+```
+
+Create the key once with `tool/create_release_key.sh`. A personal build carries your Firebase config, so install it only on your own devices. [docs/release.md](docs/release.md) covers:
+- the key, its backups and recovery
+- the release check
+- installing a build
+- App Check for sideloaded APKs
+- distribution
+
+## App icon
+
+The launcher icon is the Pawisdom "nib drop": a cream drop on green `#285C49`. Its artwork lives in `assets/icon/`: the SVG sources, the 1024 px layers the Android icons are generated from, and `pawisdom_icon_512.png` for the Play Store listing. The generator is `flutter_launcher_icons`, configured in `pubspec.yaml`. After changing the artwork, regenerate the adaptive, themed (monochrome) and legacy Android icons from the repository root:
+
+```sh
+dart run flutter_launcher_icons
+```
+
+Reinstall the app to see the new icon. Some launchers keep showing the old one until they restart.
 
 ## Run the required checks
 
@@ -72,7 +153,7 @@ flutter build apk --debug
 
 **Firestore rules** uses `npm install --global firebase-tools@15.34.2` and the command in [Check account isolation](#check-account-isolation).
 
-**Backend** starts a temporary loopback server and checks for a 404 on an unknown route and a 401 on an unauthenticated interpretation request. No model or Firebase credentials are needed.
+**Backend** tests the legacy `backend/`, which the app no longer uses. It starts a temporary loopback server and checks for a 404 on an unknown route and a 401 on an unauthenticated interpretation request. No model or Firebase credentials are needed.
 
 ```sh
 cd backend

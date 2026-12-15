@@ -1,0 +1,214 @@
+# Release builds
+
+This guide covers signing, building, checking and installing Pawisdom release APKs.
+
+Pawisdom is bring-your-own-infrastructure. Each person runs it on their own Firebase project, with their own Jev key, billing and signing key.
+
+## The release key
+
+Every release of `dev.diskard.pawisdom` must be signed with the same key. Android installs an update only when its signer matches the installed app's signer. The future in-app updater depends on that, and so does Android developer verification. Release builds never fall back to the debug key: without a complete signing configuration, `flutter build apk --release` stops with an error before it produces an APK.
+
+### Create the key
+
+Run this once, in your own terminal:
+
+```sh
+tool/create_release_key.sh
+```
+
+The tool:
+- asks for a password twice without echoing it (at least 12 characters, no backslashes)
+- creates `~/.config/pawisdom/release/pawisdom-release.jks`, a PKCS12 keystore with one RSA 4096 key, alias `pawisdom`, valid for 10,000 days
+- writes `~/.config/pawisdom/release/key.properties` beside it at mode 600
+- prints the certificate's SHA-256 and SHA-1 fingerprints
+
+It refuses to run if either file already exists, so it can't replace a release key. Use `--dir <folder>` to put the files somewhere else.
+
+PKCS12 keystores use one password for the store and the key, so `key.properties` repeats it:
+
+```properties
+storeFile=/Users/you/.config/pawisdom/release/pawisdom-release.jks
+storePassword=…
+keyAlias=pawisdom
+keyPassword=…
+```
+
+### Point Gradle at it
+
+Gradle reads `android/key.properties`, or the file named by the `PAWISDOM_KEY_PROPERTIES` environment variable:
+
+```sh
+export PAWISDOM_KEY_PROPERTIES="$HOME/.config/pawisdom/release/key.properties"
+```
+
+- A relative `storeFile` is resolved against the properties file's folder, and a leading `~/` means your home folder.
+- Git ignores `key.properties`, `*.jks`, `*.keystore` and `*.p12` anywhere in the working copy. Still, keep the real files outside the repository.
+
+### Record the fingerprint
+
+The release certificate's SHA-256 fingerprint is public: every APK carries it. Commit it as uppercase hex without colons, so the release check and anyone downloading an APK can compare signers:
+
+```sh
+echo <SHA-256 without colons> > android/release-certificate.sha256
+```
+
+To read it again from the keystore:
+
+```sh
+keytool -list -v -keystore ~/.config/pawisdom/release/pawisdom-release.jks -alias pawisdom
+```
+
+### Back up the key
+
+Keep two independent copies, made right after creating the key:
+
+1. **Password manager:** a new item that holds the password, with `pawisdom-release.jks` attached.
+2. **Offline:** an encrypted disk image or encrypted USB drive holding `pawisdom-release.jks`. Keep the password with it only if the drive itself is encrypted with a different secret.
+
+Test a restore once. Copy the keystore from a backup into a temporary folder, write a `key.properties` there that points at it, then build and check against it:
+
+```sh
+PAWISDOM_KEY_PROPERTIES=/path/to/restored/key.properties tool/build_release.sh personal
+```
+
+The check must report the fingerprint in `android/release-certificate.sha256`.
+
+### If the key is lost
+
+A lost key can't be recovered.
+- Installed releases can't be updated: every device has to uninstall Pawisdom and install a build signed with a new key.
+- Uninstalling clears local app state and Health Connect access. Notes in Firestore come back after signing in.
+- The new fingerprint has to be registered in Firebase and in App Check.
+- Android developer verification can't register the package without the original key.
+
+That's why the backups matter.
+
+### If the key is compromised
+
+- Rotate it with APK Signature Scheme v3.1:
+  1. Create a new key.
+  2. Run `apksigner rotate --out lineage.bin --old-signer --ks <old.jks> --new-signer --ks <new.jks>`.
+  3. Sign later releases with both keys and the lineage: `apksigner sign --ks <old.jks> --next-signer --ks <new.jks> --lineage lineage.bin <apk>`. The Gradle setup signs with one key, so this step changes the build too.
+- Devices on Android 9 or later accept the rotated signer. Devices on Android 7–8.1 (API 24–27) keep verifying the original signer through the v2 signature.
+- Register the new fingerprint in Firebase and App Check, and update `android/release-certificate.sha256`.
+
+## Build and check a release
+
+There are two kinds of release build. The difference is what goes into the APK, and the release check inspects the APK itself to confirm it.
+
+| | Personal | Public |
+|---|---|---|
+| Firebase config | Your `firebase-client.local.json`, compiled in | None |
+| Who installs it | You, on your own devices | Anyone, once the app can connect to their own Firebase project at runtime |
+| File name | `pawisdom-<version>+<code>-personal.apk` | `pawisdom-<version>+<code>-public.apk` |
+
+Build one with:
+
+```sh
+tool/build_release.sh personal
+tool/build_release.sh personal --build-name 0.2.0 --build-number 2   # a later release
+```
+
+The wrapper:
+1. runs `flutter build apk --release`: personal builds use `--dart-define-from-file=firebase-client.local.json` (or the file in `PAWISDOM_DEFINE_FILE`), and public builds refuse any `--dart-define`
+2. runs the release check in the matching mode
+3. copies the APK and a `.sha256` file to `build/release/`
+
+Each new release needs a higher `--build-number` than the one installed, or Android won't treat it as an update.
+
+To check any APK directly:
+
+```sh
+tool/check_apk.sh build/release/pawisdom-0.1.0+1-personal.apk --personal
+tool/check_apk.sh build/release/pawisdom-0.1.0+1-public.apk --public
+```
+
+The check fails when:
+- the APK has more than one signer, a debug signer, or a signer other than the one in `android/release-certificate.sha256`. You can override the expected signer with `--cert <sha256>` or `PAWISDOM_RELEASE_CERT`, for example to test with a throwaway key.
+- the package isn't `dev.diskard.pawisdom`
+- it contains your Jev key (from `local.properties` or `typesafe.local.json`) or the `APP_CHECK_DEBUG_TOKEN` from the define file. This applies to both modes.
+- in public mode, it contains any Firebase client configuration: a Google API key, a Firebase Android app ID, or the values in your define file
+
+The check unpacks the APK before scanning, because compressed entries hide text. It reports matches by name and APK entry, never by value. In personal mode a Firebase match is only a warning, and the check ends with a reminder that the file is personal.
+
+## Install a personal build
+
+1. A release is signed with a different key from debug builds, so uninstall any debug build first: `adb uninstall dev.diskard.pawisdom`. This clears local app state and Health Connect access, but your notes are in Firestore and come back after you sign in.
+2. Install with `adb install build/release/pawisdom-<version>+<code>-personal.apk`, or copy the file to the phone yourself. For later releases, use `adb install -r` to update in place.
+3. Grant Health Connect access again when the app asks.
+
+Never attach a personal APK to a GitHub release, issue or pull request, or share it in a chat or a shared drive. It carries your Firebase project's client configuration.
+
+## Distribution
+
+- **Now: personal builds only.** They go straight to the owner's own devices.
+- **Public releases wait for the runtime Firebase connection.** Until the app can connect to a Firebase project its user supplies, a public APK either can't do anything or would point at someone's personal project. That feature is tracked in [#17](https://github.com/cnhy-nero-diskard/pawisdom/issues/17). Public releases also need:
+  - **A GitHub Actions release workflow.** It runs on `v*.*.*` tags reachable from `main`, in a protected `release` environment that only the owner can approve. That environment holds only the base64 keystore and the `key.properties` values. The job:
+    1. writes `key.properties` under `$RUNNER_TEMP` and sets `PAWISDOM_KEY_PROPERTIES`
+    2. runs `tool/build_release.sh public` with the version derived from the tag
+    3. publishes the APK with its `.sha256`
+
+    It gets no Firebase config, Jev key or debug token. Its signing secrets need a change to CI's "Isolated checks" requirement.
+  - **An in-app updater.** It checks the package name, a higher version code, the `.sha256` asset and that the new APK's signer matches the installed app. Android also refuses an update from another signer. It needs `REQUEST_INSTALL_PACKAGES`.
+- **Android developer verification.** Google is extending developer verification to all certified Android devices in 2027. It started on 2026-09-30 in Brazil, Indonesia, Singapore and Thailand. Once it applies, installing a directly downloaded APK needs the developer to be verified and `dev.diskard.pawisdom` to be registered with an APK signed by this key. `adb install` stays exempt. A free limited-distribution account covers a capped number of devices (reported as 20 or 50), and a Play Console account can register apps distributed outside Play. Register before it reaches your country; tracked in [#18](https://github.com/cnhy-nero-diskard/pawisdom/issues/18).
+
+## Firebase setup for a release build
+
+Do these steps once per Firebase project, in that project's console. They change live settings, so do them yourself or approve each one. The examples use the owner's project `pawisdom`; replace it with your project ID.
+
+### Register the release certificate
+
+Add the release certificate's SHA-256 to the Android app `dev.diskard.pawisdom`:
+
+```sh
+firebase apps:list ANDROID --project pawisdom                          # find the app ID
+firebase apps:android:sha:create <app-id> <SHA-256 with colons> --project pawisdom
+firebase apps:android:sha:list <app-id> --project pawisdom             # confirm
+```
+
+### App Check with Play Integrity (sideloaded APKs)
+
+Firebase AI Logic requires App Check. Firebase enforced it automatically on 2026-11-02. A project can postpone enforcement only until **2027-01-21**; after that it can't be turned off. Release builds attest with Play Integrity, and nothing in the code needs to change. Jev doesn't use App Check, so it keeps answering either way. The Gemini fallback works in a release build only once these steps are done:
+
+1. **Register the app.** In the Firebase console, go to Security → App Check → **Apps**, choose the Android app, and register **Play Integrity** with the release SHA-256.
+2. **Choose the outside-Google-Play settings.** Under the app's advanced Play Integrity settings, set:
+   - `PLAY_RECOGNIZED`: **Not required** (only apps published on Google Play can receive it)
+   - `LICENSED`: **Not required** (only installs from Google Play can receive it)
+   - minimum device integrity: **Device integrity**. On Android 13 and later, apps not installed from Play still receive this label but not the basic or strong ones.
+3. **Enable the Play Integrity API.**
+   - First, enable it in the project's Google Cloud console: APIs & Services → Enable APIs and services → Play Integrity API → Enable. Android's docs describe this route for apps distributed only outside Google Play. It's free, with 10,000 requests a day.
+   - If the release build's fallback is still rejected on your phone, follow Firebase's documented route instead. Create a Google Play Console developer account (one-time US$25). Add the app there without publishing it, then link the Firebase project under Release → App integrity → Play Integrity API → **Link Cloud project**. You must be an Owner of the project.
+4. **Test on a real phone.** Emulators don't receive `MEETS_DEVICE_INTEGRITY`. Remove your Jev key in AI settings and enter a line with a comment. The preview must show `via gemini-3.1-flash-lite`.
+
+Leave the token lifetime at its default (1 hour), and leave limited-use tokens off. Phones without Google Play services, or that fail device integrity, can't use the Gemini fallback.
+
+**Debug tokens.** A registered debug token lets any build pass App Check for that project. Keep debug tokens out of `firebase-client.local.json` while building releases. The release check fails if one ends up in an APK. Delete tokens you no longer use under App Check → Apps → ⋮ → **Manage debug tokens**.
+
+**Monitoring.** Leave Firebase AI Logic monitoring off. The app never turns it on.
+
+### Keep a personal project owner-only
+
+A personal build carries its project's client configuration, and anyone with the APK can extract it. These steps make sure that's not enough to use the project:
+
+1. Create your own account first: in the app, or in the console under Authentication → Users → **Add user**.
+2. **Turn off sign-up.** Go to Authentication → Settings → **User actions** and clear **Enable create (sign-up)**. This is the project setting `client.permissions.disabledUserSignup`: no client, including the app and the REST API, can create accounts any more. Existing accounts keep signing in, and the console can still add users.
+   - If the console offers this setting only after upgrading to Firebase Authentication with Identity Platform, stop and decide first. After the upgrade, a no-cost Spark project is limited to 3,000 daily active users.
+3. **Remove stray accounts.** Delete every account except your own under Authentication → Users, including accounts made during testing.
+4. **Prune debug tokens** as described above.
+
+In the app, **Create an account** now ends in an error, and the console lists no new user.
+
+## Deploy Pawisdom on your own infrastructure
+
+Pawisdom never uses a shared backend. To run it yourself:
+
+1. Create a Firebase project. Enable Authentication with **Email/Password**, then create a Firestore database.
+2. Deploy the rules: `firebase deploy --only firestore:rules --project <your-project>`.
+3. Register an Android app with package `dev.diskard.pawisdom`. Write its client config to `firebase-client.local.json`, as the README describes.
+4. Enable Firebase AI Logic with the Gemini Developer API, and leave monitoring off.
+5. Create your own release key ([The release key](#the-release-key)), and record its fingerprint in your copy of `android/release-certificate.sha256`.
+6. Register the certificate and App Check ([Firebase setup for a release build](#firebase-setup-for-a-release-build)).
+7. Build with `tool/build_release.sh personal`, install, and create your account. Then turn sign-up off.
+8. Paste your own TypeSafe key in **AI settings** if you want Jev. Without one, the app uses the Gemini fallback.
+
+Your notes, Gemini quota, terms and billing stay in your own project. An APK signed with your key can't update one signed with someone else's key, and the reverse is also true.

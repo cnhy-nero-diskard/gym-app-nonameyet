@@ -1,15 +1,30 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:fitness_journal/account.dart';
-import 'package:fitness_journal/interpretation.dart';
-import 'package:fitness_journal/journal_store.dart';
-import 'package:fitness_journal/live_note.dart';
+import 'package:pawisdom/account.dart';
+import 'package:pawisdom/decisions.dart';
+import 'package:pawisdom/interpretation.dart';
+import 'package:pawisdom/journal_store.dart';
+import 'package:pawisdom/live_note.dart';
+import 'package:pawisdom/model.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// Stands in for Jev and Gemini, so the suite needs no key or live model.
+class FakeDecider implements Decider {
+  @override
+  Future<Decision> decide(DecisionRequest request) async {
+    expect(request.state, {'note_line': 'Bench press 10kg 12rps (easy)'});
+    return const Decision({
+      'observation_0': YesNoAnswer(0.95),
+      'kind_0': ChoiceAnswer('effort', 0.9),
+    }, 'fake-decider');
+  }
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  decider = FakeDecider();
   testWidgets(
     'resumes an offline finished interpretation when the journal reopens',
     (t) async {
@@ -55,10 +70,9 @@ void main() {
       final reviewed = finished.data()!['annotations']['line'];
       expect(reviewed['state'], 'suggested');
       expect(reviewed['annotation']['sets'].length, 3);
-      expect(
-        reviewed['annotation']['context']['exercise'].toString().toLowerCase(),
-        'bench press',
-      );
+      expect(reviewed['annotation']['exercise']['value'], 'Bench press');
+      expect(reviewed['annotation']['context']['effort'], 'easy');
+      expect(reviewed['annotation']['context']['model'], 'fake-decider');
     },
   );
 }

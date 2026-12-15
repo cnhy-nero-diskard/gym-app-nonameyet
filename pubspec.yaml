@@ -1,5 +1,5 @@
-name: fitness_journal
-description: "A note-first personal workout journal."
+name: pawisdom
+description: "Pawisdom turns freeform workout notes into a personal training history."
 publish_to: 'none'
 version: 0.1.0+1
 
@@ -10,6 +10,8 @@ dependencies:
   cloud_firestore: ^7.2.0
   csv: ^6.0.0
   file_selector: ^1.1.0
+  firebase_ai: ^5.2.0
+  firebase_app_check: ^0.5.2
   firebase_auth: ^7.1.0
   firebase_core: ^5.2.0
   flutter:
@@ -19,9 +21,20 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  flutter_launcher_icons: ^0.14.4
   flutter_lints: ^6.0.0
   integration_test:
     sdk: flutter
 
 flutter:
   uses-material-design: true
+
+# Regenerate with `dart run flutter_launcher_icons`. Artwork lives in assets/icon/.
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: assets/icon/pawisdom_icon_1024.png
+  adaptive_icon_background: "#285C49"
+  adaptive_icon_foreground: assets/icon/pawisdom_foreground_1024.png
+  adaptive_icon_monochrome: assets/icon/pawisdom_monochrome_1024.png
+  adaptive_icon_foreground_inset: 0

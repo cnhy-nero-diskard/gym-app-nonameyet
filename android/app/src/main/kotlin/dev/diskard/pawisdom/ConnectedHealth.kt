@@ -1,4 +1,4 @@
-package dev.fitnessjournal.fitness_journal
+package dev.diskard.pawisdom
 
 import android.content.Context
 import androidx.health.connect.client.HealthConnectClient

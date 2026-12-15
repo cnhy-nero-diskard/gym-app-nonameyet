@@ -79,22 +79,24 @@ Future<Json?> chooseSwap(
                         reason = null;
                       });
                       try {
-                        final response = await askModel('substitute', {
-                          'revision': 1,
-                          'text': "${item['exercise']} · ${item['movement']}",
-                          'available': available,
-                        });
+                        final candidate = await suggestSubstitute(
+                          item,
+                          available,
+                        );
                         if (!c.mounted) return;
                         update(() {
-                          suggestion = applySwap(
+                          final chosen = applySwap(
                             item,
-                            response['candidate'],
+                            candidate?['id'],
                             available,
                             busy.toList(),
                           );
+                          suggestion = chosen == null
+                              ? null
+                              : {...chosen, 'suggestedBy': candidate!['model']};
                           reason = suggestion == null
                               ? 'No matching substitute found.'
-                              : response['reason'];
+                              : candidate!['reason'];
                         });
                       } catch (_) {
                         if (c.mounted) {

@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io' show ZLibEncoder;
 import 'dart:typed_data';
 
-import 'package:fitness_journal/weights.dart';
+import 'package:pawisdom/weights.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// A ZIP archive with the given text files, deflated like a real workbook.
