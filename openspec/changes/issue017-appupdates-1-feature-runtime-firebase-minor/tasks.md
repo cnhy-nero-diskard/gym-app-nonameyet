@@ -14,6 +14,6 @@
 
 ## 3. Protect existing installations
 
-- [ ] 3.1 Implement disconnect and fresh bootstrap. Test offline pending writes, interrupted cleanup and identical UIDs across projects including AI settings.
+- [ ] 3.1 Route Firestore writes through a connection-generation writer and implement disconnect and fresh bootstrap. Close writers, cancel timers, listeners and model work, then wait for pending writes and abort safely on timeout. Test delayed model responses, debounced previews and listener callbacks racing disconnect, including offline pending writes. Test interrupted cleanup and identical UIDs across projects including AI settings.
 - [ ] 3.2 Add one-time private configuration migration and document recovery for skipped migration. Test upgrade and explicit disconnect without reimport.
 - [ ] 3.3 Run the public build check and install a higher-code public APK over the private bridge on device. Confirm project continuity, journal access and no repeat Google prompt.

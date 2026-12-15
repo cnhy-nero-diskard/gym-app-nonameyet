@@ -33,11 +33,15 @@ Both paths SHALL require a matching Android client with consistent project ID, a
 - **THEN** the same project remains selected and existing journal data stays accessible to the same authenticated account
 
 ### Requirement: Project isolation
-Disconnect SHALL sign out and remove the active connection. No project SHALL expose another project's pending writes, cached workouts or credentials.
+Disconnect SHALL stop every writer before checking pending writes, then sign out and remove the active connection. No project SHALL expose another project's pending writes, cached workouts or credentials.
 
 #### Scenario: Pending offline edits
 - **WHEN** a user attempts to disconnect with unsynced changes
 - **THEN** Pawisdom preserves the connection and asks the user to sync before disconnecting
+
+#### Scenario: Late writes during disconnect
+- **WHEN** a model response, debounced preview or listener callback completes after disconnect has begun
+- **THEN** it writes nothing, and a disconnect that cannot settle in time keeps the connection
 
 #### Scenario: Same account identifier in two projects
 - **WHEN** the user disconnects and connects a different project with the same user ID

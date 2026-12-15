@@ -2,7 +2,7 @@
 
 ## Context
 
-lib/main.dart waits for connectFirebase before rendering SignIn. lib/account.dart falls back to native configuration that public builds lack. Firestore and AI settings use default instances, and the same UID can appear in different projects.
+lib/main.dart waits for connectFirebase before rendering SignIn. lib/account.dart falls back to native configuration that public builds lack. Firestore and AI settings use default instances, and the same UID can appear in different projects. lib/live_note.dart enqueues Firestore writes after awaited model calls and debounced previews.
 
 ## Goals / Non-Goals
 
@@ -13,7 +13,7 @@ Support one signed APK and one active project per installation. Leave provisioni
 1. Resolve emulator mode first. Otherwise load a validated, versioned record from private device storage excluded from backup. Render setup before touching Firebase singletons when absent. This avoids a failed default initialization poisoning retry.
 2. Register one publisher Android OAuth client for the package and release SHA-1. Enable Firebase Management API, configure consent and check verification requirements before rollout. Explain that read access covers accessible projects. Request firebase.readonly only on tap, page through projects and Android apps, match the exact package and decode getConfig. Keep tokens in memory only, request no offline grant and clear references on success, failure and cancellation. Explain that Google may retain consent and how to revoke it.
 3. Feed both sources into one parser. Select exactly one matching client, check project_info.project_id and project_number, an Android mobilesdk_app_id carrying that number and a usable current_key. Compare discovery results to the selected project and app. A file alone cannot establish live access. Show identity before committing the four fields atomically, then initialize FirebaseOptions, App Check and the existing email sign-in. Offer repair on service errors.
-4. Switch via disconnect and a fresh bootstrap to avoid parallel default apps. Freeze edits, settle writes with a bounded wait and abort safely on timeout. Stop listeners, sign out, terminate Firestore, clear persistence and project-specific local state, then clear the record. Persist a disconnect marker so interrupted cleanup resumes before any journal renders. Keep device-level update preferences.
+4. Switch via disconnect and a fresh bootstrap to avoid parallel default apps. Quiesce first. Route every Firestore write through a writer bound to a connection generation. Disconnect first closes the generation: freeze edits, cancel debounce timers, listener subscriptions and in-flight model and preview work, and discard any result that resolves after its generation closed. Discarded model results leave the annotation pending for retry. Only then wait for pending writes with a bounded timeout. If the wait times out or writes remain, reopen the generation and keep the connection. Otherwise persist a disconnect marker so interrupted cleanup resumes before any journal renders, then sign out, terminate Firestore, clear persistence and project-specific local state, and clear the record. Keep device-level update preferences.
 
 ## Risks / Trade-offs
 
