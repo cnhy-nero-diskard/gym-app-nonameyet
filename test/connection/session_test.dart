@@ -277,7 +277,7 @@ void main() {
       },
     );
 
-    test('a legacy signed-out queue prevents destructive cleanup', () async {
+    test('legacy signed-out writes survive disconnect and recovery', () async {
       final events = <String>[];
       final legacyAccountAWrites = ['legacy offline draft'];
       var currentUser = 'B';
@@ -299,11 +299,38 @@ void main() {
         isTrue,
       );
       expect(legacyAccountAWrites, ['legacy offline draft']);
-      expect(await session.disconnect(), isFalse);
-      expect(session.record.phase, ConnectionPhase.connected);
-      expect(session.message, contains('accounts signed out before'));
+      expect(await session.disconnect(), isTrue);
+      expect(session.record.phase, ConnectionPhase.disconnecting);
+      expect(session.record.persistenceSafetyEstablished, isFalse);
       expect(legacyAccountAWrites, ['legacy offline draft']);
-      expect(events, ['wait B', 'sign out B']);
+
+      final disconnected = session.record.finishDisconnect();
+      currentUser = 'A';
+      final recovered = ConnectionSession(
+        record: ConnectionRecord.connect(
+          disconnected,
+          fixtureConfig,
+        ).markJournalOpened(),
+        waitForPendingWrites: () async {
+          events.add('wait $currentUser');
+          if (currentUser == 'A') legacyAccountAWrites.clear();
+        },
+        save: (record) async => events.add('save ${record.phase.name}'),
+        restart: () async => events.add('restart'),
+      );
+      expect(await recovered.disconnect(), isTrue);
+      expect(legacyAccountAWrites, isEmpty);
+      expect(recovered.record.persistenceSafetyEstablished, isFalse);
+      expect(events, [
+        'wait B',
+        'sign out B',
+        'wait ',
+        'save disconnecting',
+        'restart',
+        'wait A',
+        'save disconnecting',
+        'restart',
+      ]);
     });
   });
 }

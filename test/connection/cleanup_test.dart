@@ -18,6 +18,7 @@ class Device {
   String? killAt;
   bool persistence = true;
   bool signedIn = true;
+  int persistenceClears = 0;
   final localState = {'$fixtureProject/uid', '${otherConfig.projectId}/uid'};
   final processes = <List<ClientConfig>>[];
   int restarts = 0;
@@ -39,7 +40,10 @@ class Device {
     processes.add(initialized);
     return CleanupSteps(
       start: (config) async => initialized.add(config),
-      clearPersistence: () async => persistence = false,
+      clearPersistence: () async {
+        persistenceClears++;
+        persistence = false;
+      },
       signOut: () async => signedIn = false,
       clearLocalState: (project) async =>
           localState.removeWhere((k) => k.startsWith('$project/')),
@@ -83,6 +87,7 @@ void main() {
     expect(record.config, isNull);
     expect(record.importedCompiled, isFalse);
     expect(device.persistence, isFalse);
+    expect(device.persistenceClears, 1);
     expect(device.signedIn, isFalse);
     expect(device.localState, {'${otherConfig.projectId}/uid'});
     expect(device.restarts, 1);
@@ -138,26 +143,22 @@ void main() {
   });
 
   test(
-    'an old disconnecting record recovers without clearing uncertain cache',
+    'uncertain legacy cache is preserved while disconnect and switch complete',
     () async {
       final device = Device(dir);
-      final legacy = ConnectionRecord.fromJson(
-        Map<String, Object?>.from(disconnecting.toJson())
-          ..remove('persistenceSafetyEstablished')
-          ..remove('journalOpened'),
-      );
-      await expectLater(
-        finishDisconnect(legacy, device.steps()),
-        throwsA(isA<PersistenceRecoveryRequired>()),
-      );
-      expect(device.processes, [[]], reason: 'Firebase was never initialized');
+      final uncertain = ConnectionRecord.migrate(
+        null,
+        fixtureConfig,
+      ).completeMigration().beginDisconnect();
+      await device.store.save(uncertain);
+      final disconnected = await device.launchUntilSettled();
+      expect(disconnected.phase, ConnectionPhase.disconnected);
+      expect(disconnected.persistenceSafetyEstablished, isFalse);
       expect(device.persistence, isTrue);
-      expect(device.signedIn, isTrue);
-
-      final recovered = legacy.recoverInterruptedDisconnect();
-      expect(recovered.phase, ConnectionPhase.connected);
-      expect(recovered.config, fixtureConfig);
-      expect(recovered.persistenceSafetyEstablished, isFalse);
+      expect(device.persistenceClears, 0);
+      expect(device.signedIn, isFalse);
+      expect(device.localState, {'${otherConfig.projectId}/uid'});
+      expect(device.restarts, 1);
     },
   );
 }

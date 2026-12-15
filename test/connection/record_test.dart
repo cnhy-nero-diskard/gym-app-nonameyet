@@ -67,6 +67,46 @@ void main() {
       expect(next.config, otherConfig);
     });
 
+    test(
+      'uncertain persistence stays protected across disconnect and switch',
+      () {
+        final uncertain = ConnectionRecord.migrate(
+          null,
+          fixtureConfig,
+        ).completeMigration();
+        final disconnected = uncertain.beginDisconnect().finishDisconnect();
+        expect(disconnected.persistenceSafetyEstablished, isFalse);
+        expect(
+          ConnectionRecord.connect(
+            disconnected,
+            fixtureConfig,
+          ).persistenceSafetyEstablished,
+          isFalse,
+        );
+        expect(
+          ConnectionRecord.connect(
+            disconnected,
+            otherConfig,
+          ).persistenceSafetyEstablished,
+          isFalse,
+        );
+      },
+    );
+
+    test(
+      'an unopened replacement can be abandoned without clearing old cache',
+      () {
+        final uncertain = ConnectionRecord.migrate(
+          null,
+          fixtureConfig,
+        ).completeMigration().beginDisconnect().finishDisconnect();
+        final replacement = ConnectionRecord.connect(uncertain, otherConfig);
+        final abandoned = replacement.abandonUnopened();
+        expect(abandoned.phase, ConnectionPhase.disconnected);
+        expect(abandoned.persistenceSafetyEstablished, isFalse);
+      },
+    );
+
     test('the import flag survives disconnect and reconnection', () {
       final gone = ConnectionRecord.fromJson({
         ...disconnected.toJson(),

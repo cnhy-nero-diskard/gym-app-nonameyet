@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pawisdom/account.dart';
 import 'package:pawisdom/connection/config.dart';
-import 'package:pawisdom/connection/cleanup.dart';
 import 'package:pawisdom/connection/record.dart';
 import 'package:pawisdom/connection/session.dart';
 import 'package:pawisdom/connection/services.dart';
@@ -317,34 +316,51 @@ void main() {
     expect(h.restarts, 1);
   });
 
-  testWidgets('an old interrupted cleanup restores the same project safely', (
+  testWidgets('an old uncertain disconnect resumes without blocking recovery', (
     tester,
   ) async {
     final oldDisconnecting = ConnectionRecord.fromJson(
       Map<String, Object?>.from(
-          ConnectionRecord.connect(
+          ConnectionRecord.migrate(
             null,
             fixtureConfig,
-          ).markJournalOpened().beginDisconnect().toJson(),
+          ).completeMigration().beginDisconnect().toJson(),
         )
         ..remove('persistenceSafetyEstablished')
         ..remove('journalOpened'),
     );
-    final h = Harness(saved: Saved(oldDisconnecting))
-      ..cleanupError = const PersistenceRecoveryRequired();
+    final h = Harness(saved: Saved(oldDisconnecting));
     await tester.pumpWidget(h.app);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump();
 
-    expect(find.text('Your local journal was preserved'), findsOneWidget);
+    expect(find.text('Finishing disconnect'), findsOneWidget);
     expect(h.connects, isEmpty);
     expect(h.cleanups, [oldDisconnecting]);
     expect(h.restarts, 1);
-    final recovered = (h.saved as Saved).record;
-    expect(recovered.phase, ConnectionPhase.connected);
-    expect(recovered.config, fixtureConfig);
-    expect(recovered.persistenceSafetyEstablished, isFalse);
-    await tester.tap(find.text('Restart to recover journal'));
-    expect(h.restarts, 2);
+  });
+
+  testWidgets('migration completion distinguishes active and legacy queues', (
+    tester,
+  ) async {
+    final h = Harness()
+      ..compiled = fixtureConfig
+      ..sync = Completer<void>();
+    await tester.pumpWidget(h.app);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start the move'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Moving $fixtureProject'), findsOneWidget);
+    expect(find.textContaining('signed-in account’s changes'), findsOneWidget);
+    expect(find.textContaining('accounts already signed out'), findsOneWidget);
+    h.sync!.complete();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('cannot verify queued changes'), findsOneWidget);
+    expect(
+      find.textContaining('preserves this project’s Firestore cache'),
+      findsOneWidget,
+    );
   });
 
   for (final failure in [

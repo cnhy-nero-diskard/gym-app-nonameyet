@@ -4,11 +4,6 @@ import 'platform.dart';
 import 'record.dart';
 import 'services.dart';
 
-/// An older interrupted cleanup has no proof that signed-out writes are gone.
-class PersistenceRecoveryRequired implements Exception {
-  const PersistenceRecoveryRequired();
-}
-
 /// The steps that finish a disconnect, each safe to repeat.
 class CleanupSteps {
   const CleanupSteps({
@@ -49,8 +44,8 @@ CleanupSteps deviceCleanup(Future<void> Function(ConnectionRecord) save) =>
 /// Finishes a disconnect in a fresh process, before any journal renders.
 ///
 /// It runs on every launch that finds the disconnecting phase, so process
-/// death at any step resumes here with the same configuration. Firestore
-/// persistence is cleared before any other Firestore use in the process.
+/// death at any step resumes here with the same configuration. Uncertain
+/// persistence is deliberately retained rather than cleared.
 Future<void> finishDisconnect(
   ConnectionRecord record,
   CleanupSteps steps,
@@ -58,14 +53,15 @@ Future<void> finishDisconnect(
   if (record.phase != ConnectionPhase.disconnecting) {
     throw PhaseError(record.phase, 'disconnected');
   }
-  if (!record.persistenceSafetyEstablished) {
-    throw const PersistenceRecoveryRequired();
-  }
   final config = record.config!;
   await steps.start(config);
   await steps.checkpoint('cleanup:initialized');
-  await steps.clearPersistence();
-  await steps.checkpoint('cleanup:persistence-cleared');
+  if (record.persistenceSafetyEstablished) {
+    await steps.clearPersistence();
+    await steps.checkpoint('cleanup:persistence-cleared');
+  } else {
+    await steps.checkpoint('cleanup:persistence-preserved');
+  }
   await steps.signOut();
   await steps.checkpoint('cleanup:signed-out');
   await steps.clearLocalState(config.projectId);

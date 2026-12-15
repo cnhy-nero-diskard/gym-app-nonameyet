@@ -104,21 +104,20 @@ void main() {
     expect((await device.store.load() as Saved).record, record);
   });
 
-  test(
-    'migration does not certify a legacy signed-out queue as safe to clear',
-    () async {
-      final device = Device(dir)..legacySignedOutWrites = 1;
-      final record = await device.launchUntilSettled(fixtureConfig);
-      expect(record.phase, ConnectionPhase.connected);
-      expect(record.persistenceSafetyEstablished, isFalse);
-      expect(device.pendingWrites, 0, reason: 'the active account synced');
-      expect(
-        device.legacySignedOutWrites,
-        1,
-        reason: 'that queue is user-scoped',
-      );
-    },
-  );
+  test('migration preserves uncertainty for signed-out queues but allows disconnect', () async {
+    final device = Device(dir)..legacySignedOutWrites = 1;
+    final record = await device.launchUntilSettled(fixtureConfig);
+    expect(record.phase, ConnectionPhase.connected);
+    expect(record.persistenceSafetyEstablished, isFalse);
+    expect(device.pendingWrites, 0, reason: 'the active account synced');
+    expect(
+      device.legacySignedOutWrites,
+      1,
+      reason: 'that queue is user-scoped',
+    );
+    final disconnected = record.beginDisconnect().finishDisconnect();
+    expect(disconnected.persistenceSafetyEstablished, isFalse);
+  });
 
   for (final step in [
     'replace migrating',
@@ -167,13 +166,19 @@ void main() {
   });
 
   test(
-    'a completed legacy migration cannot clear uncertain account queues',
+    'a completed legacy migration keeps uncertain account queues protected',
     () async {
       final device = Device(dir);
       final record = await device.launchUntilSettled(fixtureConfig);
       expect(record.importedCompiled, isTrue);
       expect(record.persistenceSafetyEstablished, isFalse);
-      expect(record.beginDisconnect, throwsA(isA<PhaseError>()));
+      expect(
+        record
+            .beginDisconnect()
+            .finishDisconnect()
+            .persistenceSafetyEstablished,
+        isFalse,
+      );
     },
   );
 

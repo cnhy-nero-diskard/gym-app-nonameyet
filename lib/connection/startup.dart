@@ -110,7 +110,6 @@ class _StartupState extends State<Startup> {
   ConnectionSession? session;
   String? failure;
   bool restartMigrationBeforeRetry = false;
-  bool cleanupRecovery = false;
 
   @override
   void dispose() {
@@ -241,22 +240,7 @@ class _StartupState extends State<Startup> {
     try {
       await widget.cleanup(record!);
     } catch (error) {
-      if (error is PersistenceRecoveryRequired) {
-        try {
-          final recovered = record!.recoverInterruptedDisconnect();
-          await widget.save(recovered);
-          record = recovered;
-          await widget.restart();
-        } catch (_) {
-          // Keep the old phase so a fresh process can retry this safe recovery.
-        }
-        if (mounted) {
-          setState(() {
-            stage = _Stage.cleanupFailed;
-            cleanupRecovery = true;
-          });
-        }
-      } else if (mounted) {
+      if (mounted) {
         setState(() => stage = _Stage.cleanupFailed);
       }
     }
@@ -331,32 +315,24 @@ class _StartupState extends State<Startup> {
           },
         ),
       ),
-      _Stage.cleaning => const _Message(
+      _Stage.cleaning => _Message(
         title: 'Finishing disconnect',
-        body:
-            "Signing out and clearing this project's data from this device. "
-            'Pawisdom restarts when it is done.',
+        body: record!.persistenceSafetyEstablished
+            ? 'Signing out and clearing this project’s local data. Pawisdom '
+                  'restarts when it is done.'
+            : 'Signing out and removing this project’s local settings. '
+                  'Pawisdom preserves this project’s Firestore cache for '
+                  'recovery; it remains isolated from other Firebase projects.',
         action: LinearProgressIndicator(),
       ),
       _Stage.cleanupFailed => _Message(
-        title: cleanupRecovery
-            ? 'Your local journal was preserved'
-            : 'Could not finish disconnecting',
-        body: cleanupRecovery
-            ? 'Pawisdom could not verify older signed-out writes, so it kept '
-                  'the remaining local journal and restored this project for '
-                  'recovery. Sign in to the original accounts while online '
-                  'to recover their changes. Disconnect remains blocked while '
-                  'write ownership is uncertain.'
-            : 'Pawisdom kept the project it was disconnecting and opened '
-                  'nothing else. Restart to try again.',
+        title: 'Could not finish disconnecting',
+        body:
+            'Pawisdom kept the project it was disconnecting and opened '
+            'nothing else. Restart to try again.',
         action: FilledButton(
           onPressed: widget.restart,
-          child: Text(
-            cleanupRecovery
-                ? 'Restart to recover journal'
-                : 'Restart and try again',
-          ),
+          child: Text('Restart and try again'),
         ),
       ),
       _Stage.unreadable => const _Message(
@@ -398,9 +374,11 @@ class _StartupState extends State<Startup> {
       _Stage.migrating => _Message(
         title: 'Moving ${record!.config!.projectId}',
         body:
-            'Waiting for changes made on this device to sync. Stay online '
-            'and keep Pawisdom open. If it closes, the move continues the '
-            'next time Pawisdom opens.',
+            'Waiting for the signed-in account’s changes to sync. Queued '
+            'changes from accounts already signed out cannot be verified; '
+            'Pawisdom preserves this project’s Firestore cache for recovery. '
+            'Stay online and keep Pawisdom open. If it closes, the move '
+            'continues the next time Pawisdom opens.',
         action: const LinearProgressIndicator(),
       ),
       _Stage.migrationFailed => _Message(
@@ -420,9 +398,13 @@ class _StartupState extends State<Startup> {
       _Stage.migrated => _Message(
         title: 'The move is complete',
         body:
-            '${record!.config!.projectId} is saved on this device and your '
-            'changes have synced. Install the next public Pawisdom release '
-            'over this app: it keeps this project and your journal.',
+            '${record!.config!.projectId} is saved on this device and the '
+            'signed-in account’s changes have synced. Pawisdom cannot verify '
+            'queued changes from accounts already signed out, so it preserves '
+            'this project’s Firestore cache if you disconnect. Sign in to '
+            'those accounts while online to recover their changes. Install '
+            'the next public Pawisdom release over this app: it keeps this '
+            'project and your journal.',
         action: FilledButton(
           onPressed: _connect,
           child: const Text('Open journal'),

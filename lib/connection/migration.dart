@@ -22,8 +22,8 @@ class MigrationSteps {
   /// project.
   final Future<void> Function(String projectId) tagLocalState;
 
-  /// Completes once every pending Firestore write has synced. Offline, it
-  /// waits until the device is back online.
+  /// Completes once the active account's pending Firestore writes have synced.
+  /// Offline, it waits until the device is back online.
   final Future<void> Function() waitForPendingWrites;
   final Future<void> Function(ConnectionRecord record) save;
   final Future<void> Function(String step) checkpoint;

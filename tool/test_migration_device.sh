@@ -149,6 +149,7 @@ ui
 if [[ -n "$(find_text 'Start the move')" ]]; then fail 'the repair build offered the move again'; else pass 'no import after a disconnect'; fi
 imported="$(dev exec-out run-as "$pkg" cat no_backup/connection.json | python3 -I -c 'import json,sys; r=json.load(sys.stdin); print(r["phase"], r["importedCompiled"])')"
 [[ "$imported" == "disconnected True" ]] && pass 'the record remembers the import' || fail "record is '$imported'"
+expect_persistence "$project" 'migration disconnect'
 stop
 launch
 wait_text 'Connect Firebase' && pass 'still no import after a restart'

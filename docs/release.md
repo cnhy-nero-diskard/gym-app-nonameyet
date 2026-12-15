@@ -161,7 +161,7 @@ Personal builds before the transition build kept their Firebase project only in 
 
 1. Build it with `tool/build_release.sh personal --build-number <code above the mark>` and raise the mark on `main`.
 2. Install it over the personal build with `adb install -r`. Don't uninstall first: changes that haven't synced live only on the device.
-3. Open Pawisdom and tap **Start the move**. It saves the compiled project on the device, scopes the rest timer and Health Connect settings to the project, then waits until changes made on the device have synced. Stay online until it says the move is complete. If the app closes, the move continues the next time it opens.
+3. Open Pawisdom and tap **Start the move**. It saves the compiled project on the device, scopes the rest timer and Health Connect settings to the project, then waits until the signed-in account’s changes have synced. Earlier signed-out accounts may still have queued changes; Pawisdom warns about this and preserves the project’s Firestore cache if you disconnect. Sign in to those accounts while online to recover their changes. If the app closes, the move continues the next time it opens.
 4. Install the next public release over it.
 
 A transition build never imports its compiled project again once the move completed, even after you disconnect it.

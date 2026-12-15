@@ -37,8 +37,9 @@ class ConnectionRecord {
   /// bridge never imports it a second time, including after disconnect.
   final bool importedCompiled;
 
-  /// Whether the app can prove that clearing Firestore persistence cannot
-  /// discard another signed-out account's queued writes.
+  /// Whether this installation can safely clear Firestore persistence. A
+  /// migration with unknown signed-out queues keeps this false permanently;
+  /// disconnect then preserves the project-isolated cache instead.
   final bool persistenceSafetyEstablished;
 
   /// Whether this connection has opened the journal. A new setup that fails
@@ -57,7 +58,7 @@ class ConnectionRecord {
       ConnectionPhase.connected,
       config,
       current?.importedCompiled ?? false,
-      true,
+      current?.persistenceSafetyEstablished ?? true,
       false,
     );
   }
@@ -81,7 +82,7 @@ class ConnectionRecord {
     );
   }
 
-  /// Legacy state is scoped and its pending writes have synced.
+  /// Legacy state is scoped and the active account's pending writes have synced.
   ConnectionRecord completeMigration() {
     if (phase != ConnectionPhase.migrating) {
       throw PhaseError(phase, 'connected');
@@ -112,32 +113,15 @@ class ConnectionRecord {
   /// Drops a fresh setup that never opened Firestore. No persistence is
   /// cleared, because this setup has no journal data to remove.
   ConnectionRecord abandonUnopened() {
-    if (phase != ConnectionPhase.connected ||
-        !persistenceSafetyEstablished ||
-        journalOpened) {
+    if (phase != ConnectionPhase.connected || journalOpened) {
       throw PhaseError(phase, 'abandoned');
     }
     return ConnectionRecord._(
       ConnectionPhase.disconnected,
       null,
       importedCompiled,
-      true,
+      persistenceSafetyEstablished,
       false,
-    );
-  }
-
-  /// Reopens an older interrupted cleanup without clearing uncertain cache.
-  ConnectionRecord recoverInterruptedDisconnect() {
-    if (phase != ConnectionPhase.disconnecting ||
-        persistenceSafetyEstablished) {
-      throw PhaseError(phase, 'recovered connected');
-    }
-    return ConnectionRecord._(
-      ConnectionPhase.connected,
-      config,
-      importedCompiled,
-      false,
-      true,
     );
   }
 
@@ -145,9 +129,6 @@ class ConnectionRecord {
   ConnectionRecord beginDisconnect() {
     if (phase != ConnectionPhase.connected) {
       throw PhaseError(phase, 'disconnecting');
-    }
-    if (!persistenceSafetyEstablished) {
-      throw PhaseError(phase, 'disconnecting with uncertain persistence');
     }
     if (!journalOpened) {
       throw PhaseError(phase, 'disconnecting before the journal opened');
@@ -166,14 +147,11 @@ class ConnectionRecord {
     if (phase != ConnectionPhase.disconnecting) {
       throw PhaseError(phase, 'disconnected');
     }
-    if (!persistenceSafetyEstablished) {
-      throw PhaseError(phase, 'disconnected with uncertain persistence');
-    }
     return ConnectionRecord._(
       ConnectionPhase.disconnected,
       null,
       importedCompiled,
-      true,
+      persistenceSafetyEstablished,
       false,
     );
   }
@@ -209,7 +187,7 @@ class ConnectionRecord {
     // Records written before these fields existed cannot prove the cache is
     // safe to clear, and must be treated as an established journal.
     final safetyEstablished = safety == true;
-    final journalOpened = !safetyEstablished || opened != false;
+    final journalOpened = opened is bool ? opened : !safetyEstablished;
     final hasConfig = json.containsKey('config');
     if (hasConfig == (phase == ConnectionPhase.disconnected)) {
       throw const FormatException('Inconsistent connection record');

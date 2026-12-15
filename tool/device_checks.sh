@@ -40,7 +40,16 @@ print(json.dumps({"projectId": "demo-pawisdom-" + sys.argv[1], "projectNumber": 
   "appId": "1:%s:android:%s" % (n, (sys.argv[1] * 4 + n[:4]) * 2),
   "apiKey": "AIza" + sys.argv[1].upper() * 35}))' "$1"
 }
-seed() { # phase a|b|- [importedCompiled]
+seed() { # phase a|b|- [importedCompiled] [persistenceSafe] [journalOpened]
+  local body
+  if [[ "$2" == "-" ]]; then
+    body="{\"version\":1,\"phase\":\"$1\",\"importedCompiled\":${3:-false},\"persistenceSafetyEstablished\":${4:-true},\"journalOpened\":${5:-false}}"
+  else
+    body="{\"version\":1,\"phase\":\"$1\",\"config\":$(config "$2"),\"importedCompiled\":${3:-false},\"persistenceSafetyEstablished\":${4:-true},\"journalOpened\":${5:-false}}"
+  fi
+  dev shell "run-as $pkg sh -c 'mkdir -p no_backup && echo $(printf '%s' "$body" | base64 | tr -d '\n') | base64 -d > no_backup/connection.json'"
+}
+seed_legacy() { # phase a|b|- [importedCompiled]
   local body
   if [[ "$2" == "-" ]]; then
     body="{\"version\":1,\"phase\":\"$1\",\"importedCompiled\":${3:-false}}"
@@ -125,6 +134,13 @@ expect_no_persistence() { # project description
     fail "$2: Firestore persistence for $1 remains"
   else
     pass "$2: no Firestore persistence for $1"
+  fi
+}
+expect_persistence() { # project description
+  if dev shell run-as "$pkg" ls databases 2>/dev/null | grep -q "$1"; then
+    pass "$2: Firestore persistence for $1 remains"
+  else
+    fail "$2: Firestore persistence for $1 was not retained"
   fi
 }
 

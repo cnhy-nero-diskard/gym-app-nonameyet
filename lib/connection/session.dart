@@ -88,7 +88,7 @@ class ConnectionSession extends ChangeNotifier {
     } catch (_) {
       _keep(
         closing,
-        'Pawisdom could not confirm that all changes synced, so it kept you '
+        'Pawisdom could not confirm that this account’s changes synced, so it kept you '
         'signed in. Go online or restore project access, wait for sync, then '
         'sign out again.',
       );
@@ -112,15 +112,6 @@ class ConnectionSession extends ChangeNotifier {
   /// Returns whether the disconnecting phase was saved.
   Future<bool> disconnect() async {
     if (closed) return false;
-    if (!record.persistenceSafetyEstablished) {
-      _stage = DisconnectStage.kept;
-      _message =
-          'Pawisdom kept this project and its local journal because it cannot '
-          'verify writes left by accounts signed out before this safety check. '
-          'Reconnect those accounts while online to recover their changes.';
-      notifyListeners();
-      return false;
-    }
     if (!record.journalOpened) return _abandonUnopened();
 
     final closing = _generation..close();
@@ -140,9 +131,9 @@ class ConnectionSession extends ChangeNotifier {
     if (!synced) {
       _keep(
         closing,
-        'Pawisdom could not verify that all changes synced, so it kept the '
-        'project and local data. Go online or restore Firebase access, then '
-        'retry after sync.',
+        'Pawisdom could not verify that this account’s changes synced, so it '
+        'kept the project and local data. Go online or restore Firebase '
+        'access, then retry after sync.',
       );
       return false;
     }
@@ -224,11 +215,17 @@ Future<void> confirmDisconnect(
     context: context,
     builder: (context) => AlertDialog(
       title: Text('Disconnect ${session.projectId}?'),
-      content: const Text(
-        'Pawisdom verifies that pending changes are safe before disconnecting. '
-        'If it cannot verify them, it keeps this project and its local journal. '
-        'After a safe disconnect, Pawisdom removes project-specific data from '
-        'this device and restarts. Your journal stays in your Firebase project.',
+      content: Text(
+        session.record.persistenceSafetyEstablished
+            ? 'Pawisdom waits for the signed-in account’s changes before '
+                  'disconnecting, then clears this project’s local cache and '
+                  'settings. Your journal stays in Firebase.'
+            : 'Pawisdom waits for the signed-in account’s changes before '
+                  'disconnecting. Accounts signed out before migration may '
+                  'still have queued changes, so Pawisdom preserves this '
+                  'project’s Firestore cache rather than risk losing them. '
+                  'The cache is isolated to this Firebase project; local '
+                  'settings are removed.',
       ),
       actions: [
         TextButton(

@@ -79,6 +79,29 @@ expect_setup_after_disconnect demo-pawisdom-a 'repair'
 open_project b
 expect_bound_only demo-pawisdom-b 'B after a repair'
 
+echo "== old-format connection disconnect preserves its project cache"
+reset
+seed_legacy connected a
+launch
+wait_log 'ready demo-pawisdom-a'
+create_account "legacy-$run@example.com"
+type_into 'Workout note' 'Legacy cache note'
+dev shell input keyevent 4
+wait_text 'Legacy cache note'
+tap 'Disconnect project' && tap 'Disconnect'
+wait_text 'Connect Firebase' 90
+expect_phase 'disconnected -' 'old-format disconnect'
+expect_persistence demo-pawisdom-a 'old-format disconnect'
+open_project b
+expect_bound_only demo-pawisdom-b 'B after old-format disconnect'
+create_account "legacy-b-$run@example.com"
+ui
+if [[ -z "$(find_text 'Legacy cache note')" ]]; then
+  pass 'B cannot read A’s retained Firestore cache'
+else
+  fail 'B read A’s retained Firestore cache'
+fi
+
 for step in 'replace disconnecting' 'disconnect:saved' 'cleanup:initialized' \
   'cleanup:persistence-cleared' 'cleanup:signed-out' 'cleanup:local-state-cleared' \
   'replace disconnected' 'cleanup:saved'; do

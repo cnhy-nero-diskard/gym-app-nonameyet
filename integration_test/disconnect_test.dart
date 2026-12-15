@@ -45,7 +45,7 @@ final record = ConnectionRecord.connect(
     appId: '1:123456789:android:abcdef',
     apiKey: 'AIza${'D' * 35}',
   ),
-);
+).markJournalOpened();
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -132,7 +132,10 @@ void main() {
     expect(session.generation.number, 2);
     await settle(
       t,
-      () => find.textContaining('have not synced').evaluate().isNotEmpty,
+      () => find
+          .textContaining('this account’s changes synced')
+          .evaluate()
+          .isNotEmpty,
     );
     expect(saved, isEmpty);
 
@@ -245,6 +248,90 @@ void main() {
     await pumpFor(t, const Duration(seconds: 2));
     expect(held.calls, hasLength(2));
   });
+
+  testWidgets(
+    'an old signed-out account queue survives disconnect and recovers',
+    (t) async {
+      await services.auth.signOut();
+      final emailA =
+          'legacy-${DateTime.now().microsecondsSinceEpoch}@example.com';
+      final accountA = await services.auth.createUserWithEmailAndPassword(
+        email: emailA,
+        password: 'demo-password-1',
+      );
+      final uidA = accountA.user!.uid;
+      final ref = services.firestore
+          .collection('users')
+          .doc(uidA)
+          .collection('state')
+          .doc('legacy-recovery');
+
+      await services.firestore.disableNetwork();
+      final localWrite = ref.snapshots().firstWhere(
+        (snapshot) => snapshot.data()?['draft'] == 'legacy offline draft',
+      );
+      final pendingWrite = ref.set({'draft': 'legacy offline draft'});
+      expect(
+        (await localWrite.timeout(const Duration(seconds: 10))).data(),
+        containsPair('draft', 'legacy offline draft'),
+      );
+
+      // Simulate a pre-migration build that signed out without a write barrier.
+      await services.auth.signOut();
+      await services.auth.signInAnonymously();
+      final migrated = ConnectionRecord.migrate(
+        null,
+        record.config!,
+      ).completeMigration();
+      session = ConnectionSession(
+        record: migrated,
+        save: (r) async => saved.add(r),
+        waitForPendingWrites: () => services.firestore.waitForPendingWrites(),
+        restart: () async => restarts++,
+        timeout: const Duration(seconds: 3),
+      );
+
+      expect(await session.disconnect(), isTrue);
+      expect(session.record.phase, ConnectionPhase.disconnecting);
+      expect(session.record.persistenceSafetyEstablished, isFalse);
+      expect(saved.single.phase, ConnectionPhase.disconnecting);
+
+      // Cleanup signs out the active account but deliberately retains Firestore
+      // persistence; the queued mutation remains associated with account A.
+      await services.auth.signOut();
+      final disconnected = session.record.finishDisconnect();
+      expect(disconnected.persistenceSafetyEstablished, isFalse);
+      await services.firestore.enableNetwork();
+      await services.auth.signInWithEmailAndPassword(
+        email: emailA,
+        password: 'demo-password-1',
+      );
+      await services.firestore.waitForPendingWrites().timeout(
+        const Duration(seconds: 30),
+      );
+      await pendingWrite.timeout(const Duration(seconds: 30));
+      expect(
+        (await ref.get(const GetOptions(source: Source.server))).data(),
+        containsPair('draft', 'legacy offline draft'),
+      );
+
+      final reconnected = ConnectionRecord.connect(
+        disconnected,
+        record.config!,
+      ).markJournalOpened();
+      expect(reconnected.persistenceSafetyEstablished, isFalse);
+      session = ConnectionSession(
+        record: reconnected,
+        save: (r) async => saved.add(r),
+        waitForPendingWrites: () => services.firestore.waitForPendingWrites(),
+        restart: () async => restarts++,
+        timeout: const Duration(seconds: 3),
+      );
+      expect(await session.disconnect(), isTrue);
+      expect(session.record.phase, ConnectionPhase.disconnecting);
+      expect(session.record.persistenceSafetyEstablished, isFalse);
+    },
+  );
 }
 
 /// Pumps frames until [done] holds. Progress indicators never settle, so this
