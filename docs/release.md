@@ -150,7 +150,7 @@ Never attach a personal APK to a GitHub release, issue or pull request, or share
 
     It gets no Firebase config, Jev key or debug token. Its signing secrets need a change to CI's "Isolated checks" requirement.
   - **An in-app updater.** It checks the package name, a higher version code, the `.sha256` asset and that the new APK's signer matches the installed app. Android also refuses an update from another signer. It needs `REQUEST_INSTALL_PACKAGES`.
-- **Android developer verification.** Google is extending developer verification to all certified Android devices in 2027. It started on 2026-09-30 in Brazil, Indonesia, Singapore and Thailand. Once it applies, installing a directly downloaded APK needs the developer to be verified and `dev.diskard.pawisdom` to be registered with an APK signed by this key. `adb install` stays exempt. A free Android Developer Console account covers up to 50 devices, and a Play Console account can register apps distributed outside Play. Register before it reaches your country.
+- **Android developer verification.** Google is extending developer verification to all certified Android devices in 2027. It started on 2026-09-30 in Brazil, Indonesia, Singapore and Thailand. Once it applies, installing a directly downloaded APK needs the developer to be verified and `dev.diskard.pawisdom` to be registered with an APK signed by this key. `adb install` stays exempt. A free limited-distribution account covers a capped number of devices (reported as 20 or 50), and a Play Console account can register apps distributed outside Play. Register before it reaches your country; tracked in [#18](https://github.com/cnhy-nero-diskard/pawisdom/issues/18).
 
 ## Firebase setup for a release build
 
