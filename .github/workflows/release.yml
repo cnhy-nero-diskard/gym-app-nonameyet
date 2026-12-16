@@ -128,7 +128,7 @@ jobs:
           target: google_apis
           profile: pixel_6
           emulator-boot-timeout: 600
-          script: bash tool/smoke_public_apk.sh --emulator-only "$APK"
+          script: bash tool/smoke_public_apk.sh "$APK"
 
   publish:
     name: Publication

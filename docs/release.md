@@ -132,7 +132,15 @@ The check fails when:
 - it contains your Jev key (from `local.properties` or `typesafe.local.json`) or the `APP_CHECK_DEBUG_TOKEN` from the define file. This applies to both modes.
 - in public mode, it contains any Firebase client configuration: a Google API key, a Firebase Android app ID, or the values in your define file
 
-The check unpacks the APK before scanning, because compressed entries hide text. It reports matches by name and APK entry, never by value. In personal mode a Firebase match is only a warning, and the check ends with a reminder that the file is personal.
+The check unpacks the APK before scanning, because compressed entries hide text. Each entry gets its own folder, so names that differ only in case can't collide on macOS. It reports matches by name and APK entry, never by value. In personal mode a Firebase match is only a warning, and the check ends with a reminder that the file is personal.
+
+To smoke-test a public APK on an emulator, as the release workflow does before publishing:
+
+```sh
+tool/smoke_public_apk.sh build/release/pawisdom-0.2.0+6-public.apk
+```
+
+It runs the public check first, so a personal build stops there before any device is touched. Then it installs the APK fresh and expects setup (**Connect Firebase** with file import) rather than sign-in or the migration gate, and the version code from the file name. It uninstalls Pawisdom first, which clears the app's data, so it refuses anything but an emulator.
 
 ## Install a personal build
 
