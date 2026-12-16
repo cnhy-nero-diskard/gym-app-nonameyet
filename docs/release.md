@@ -99,7 +99,7 @@ There are two kinds of release build. The difference is what goes into the APK, 
 | | Personal | Public |
 |---|---|---|
 | Firebase config | Your `firebase-client.local.json`, compiled in | None |
-| Who installs it | You, on your own devices | Anyone, once the app can connect to their own Firebase project at runtime |
+| Who installs it | You, on your own devices | Anyone, from a stable GitHub release ([Stable releases](#stable-releases)) |
 | File name | `pawisdom-<version>+<code>-personal.apk` | `pawisdom-<version>+<code>-public.apk` |
 | Version code | Above the personal high-water mark | Above the personal high-water mark |
 
@@ -132,7 +132,15 @@ The check fails when:
 - it contains your Jev key (from `local.properties` or `typesafe.local.json`) or the `APP_CHECK_DEBUG_TOKEN` from the define file. This applies to both modes.
 - in public mode, it contains any Firebase client configuration: a Google API key, a Firebase Android app ID, or the values in your define file
 
-The check unpacks the APK before scanning, because compressed entries hide text. It reports matches by name and APK entry, never by value. In personal mode a Firebase match is only a warning, and the check ends with a reminder that the file is personal.
+The check unpacks the APK before scanning, because compressed entries hide text. Each entry gets its own folder, so names that differ only in case can't collide on macOS. It reports matches by name and APK entry, never by value. In personal mode a Firebase match is only a warning, and the check ends with a reminder that the file is personal.
+
+To smoke-test a public APK on an emulator, as the release workflow does before publishing:
+
+```sh
+tool/smoke_public_apk.sh build/release/pawisdom-0.2.0+6-public.apk
+```
+
+It runs the public check first, so a personal build stops there before any device is touched. Then it installs the APK fresh and expects setup (**Connect Firebase** with file import) rather than sign-in or the migration gate, and the version code from the file name. It uninstalls Pawisdom first, which clears the app's data, so it refuses anything but an emulator.
 
 ## Install a personal build
 
@@ -144,14 +152,16 @@ Never attach a personal APK to a GitHub release, issue or pull request, or share
 
 ## Version codes
 
-Personal and public builds install over each other, so their version codes share one sequence. `android/personal-high-water-mark` records the highest code ever issued to a personal, transition or repair build, including manual builds. It starts at 3, the highest personal code built before the transition build. If you ever installed a higher personal code, raise the mark to it first.
+Personal and public builds install over each other, so their version codes share one sequence. `android/personal-high-water-mark` records the highest code ever issued to a personal, transition or repair build, including manual builds. It started at 3, the highest personal code built before the transition build. If you ever installed a higher personal code, raise the mark to it first.
+
+A public APK you build and install yourself, for example to test a release before tagging it, takes a code too. Raise the mark to its code before installing it, like a personal build, so no stable release reuses it.
 
 - `tool/build_release.sh personal` refuses a code at or below the mark, before building and again on the finished APK.
 - Before installing a personal build, raise the mark to its code on `main`. Builds made on other branches or machines then can't reuse it.
 - Allocate codes like this:
   - **Transition build:** above every personal code, which is the mark.
   - **Repair build:** a transition build for a device that already runs a public release. It needs a code above that public release's code, which you can read with `adb shell dumpsys package dev.diskard.pawisdom | grep versionCode`.
-  - **Every public release:** above the mark, so it installs over any personal, transition or repair build.
+  - **Every public release:** above the mark, so it installs over any personal, transition or repair build, and above every published release. Its code is the build number in `pubspec.yaml` at the tagged commit: see [Prepare a release](#prepare-a-release).
 
 Personal builds have no updater. A device on a repair build returns to public releases when you install the next public release directly, with `adb install -r` or by opening the downloaded APK. Its code is above the mark, which you raised for the repair build, so it installs over it and keeps the app's data.
 
@@ -170,17 +180,158 @@ If a public release finds a personal build's data, or a move that hasn't finishe
 
 Keep the transition build until every device you own has moved to public releases.
 
+## Stable releases
+
+Stable releases are GitHub Releases of this repository. Each one holds release notes, one universal `pawisdom-<version>+<code>-public.apk` and its `.apk.sha256`. The release workflow builds them from a release tag, which only the owner can create. Nothing else publishes a release, and nobody attaches files by hand.
+
+### What makes a tag eligible
+
+`tool/release.py check` decides, before any signing secret is released. A tag is eligible only when:
+
+- it is `vMAJOR.MINOR.PATCH` with plain numbers: no leading zeros, and no suffix such as `-rc.1` or `+5`. Prereleases are never published.
+- it points to a commit on `main`. Annotated and lightweight tags both work; an annotated tag is resolved to its commit.
+- that commit includes the runtime Firebase connection: the merge of [PR #20](https://github.com/cnhy-nero-diskard/pawisdom/pull/20). A public build of an older revision can't connect to anything.
+- its version is above every published release's version.
+- the version code, the build number in that commit's `pubspec.yaml`, is a valid Android code (1 to 2,100,000,000). It is above every published release's code and above the high-water mark on **current** `main`, not the mark in the tagged commit.
+
+The check fails closed. A shallow clone, a missing `main`, a missing or unreadable mark, an unreadable release history, or a published release without exactly one public APK all make the tag ineligible.
+
+The workflow builds with the tag's version, without the `v`, as the version name, and the reviewed build number from `pubspec.yaml` as the version code. It never derives a code from a run number or a retry.
+
+To run the check yourself, from a full clone, use `tool/release_tag.sh --dry-run` for the version on `main`, or for an existing tag:
+
+```sh
+git fetch origin --tags
+python3 -I tool/release.py check --tag v0.2.0
+```
+
+### Prepare a release
+
+1. **Work out the version.** Run `git fetch origin`, then `python3 -I tool/release.py next --bump minor` (or `major`, `patch`). It prints the next version above `main`'s and every published version, with a code above `main`'s, every published code and the mark on `main`, for example `0.2.0+6`. Leave a gap in the code only if you know a repair build will need it.
+2. **Set it in a pull request.** Set `version:` in `pubspec.yaml` to that value. Merge it like any other change, so the code is reviewed and on `main`, and let CI pass on `main`. Coordinate manual repair builds and other version-code reservations with releases: wait for any in-flight release to finish before raising the mark or allocating a code.
+3. **Start the release.** Check first, then tag:
+
+   ```sh
+   tool/release_tag.sh --dry-run
+   tool/release_tag.sh -m "Pawisdom 0.2.0" -m "What changed, in a few lines."
+   ```
+
+   The script fetches `main` and tags its tip as `v<version>` from its `pubspec.yaml`, whatever you have checked out. Before it pushes anything, it runs the protections check and the eligibility check against the published releases, and then it pushes only that tag. A failed check or a dry run leaves no tag behind. The tag message becomes the release notes, which users see in the release and in the app. Without `-m`, the tag has only the title `Pawisdom <version>`, and the notes are generated from the merged pull requests.
+
+The script finds GitHub from `origin` and signs in with `gh auth token`; set `GITHUB_REPOSITORY` and `GITHUB_TOKEN` to override them.
+
+Or ask an agent. On an explicit request such as "release minor" or "merge PR 30 and release patch", the [`merge-pr` skill](../.agents/skills/merge-pr/SKILL.md) does steps 1 to 3: it opens and merges the version pull request when `main` needs one, waits for CI on `main`, runs the script and watches the run. A merge alone never releases.
+
+If the mark moves above the code before you release, for example for a repair build, the script refuses: raise the build number in a new pull request and run it again. A pushed tag that the workflow refused stays unreleased. Tags can't be moved or reused, so release the fix under the next patch version.
+
+### Tag protection
+
+Release tags decide what gets signed, so only the owner can create them and nobody can move or delete them. Set up two tag rulesets under Settings → Rules → **Rulesets** → New ruleset → **New tag ruleset**:
+
+1. **Release tags: owner only.** Enforcement **Active**, target `v*` (Include by pattern), rule **Restrict creations**. Add **Repository admin** to the bypass list, so only the owner can push a new release tag.
+2. **Release tags: immutable.** Enforcement **Active**, target `v*`, rules **Restrict updates**, **Restrict deletions** and **Block force pushes**. Leave the bypass list empty.
+
+The read-only preflight checks matching refs and rule types, but GitHub omits `bypass_actors` for callers without ruleset write access. Verify both bypass lists in this UI before the first release and after any ruleset change; a passing preflight does not prove who can bypass a rule.
+
+Also turn on **Release immutability** under Settings → General → **Releases**, if your repository offers it. Once a release is published, GitHub then refuses any change to its assets and tag. The workflow never replaces a published asset either way.
+
+### Who can start a release
+
+The release tag is the approval: once it's pushed, nothing pauses the run. Three settings keep that safe:
+
+- Only you can create a release tag ([Tag protection](#tag-protection)).
+- Only runs for release tags can use the `release` environment and its signing secrets ([Set up the release environment](#set-up-the-release-environment)).
+- The tagged commit must already be on `main`, which only reviewed merges reach, and pass the eligibility check.
+
+So check what will be signed before you tag, not after. Review what changed since the last release in the files the signing job runs: `git diff <last tag> origin/main -- .github/workflows tool android pubspec.yaml`. A change you don't recognise there is a reason not to release.
+
+To stop a release that has started, cancel the run under Actions. Nothing is published before **Publication** marks the release stable; a run cancelled earlier leaves at most an unpublished draft.
+
+### Set up the release environment
+
+Do this once, before the first release tag. These are live repository settings, so do them yourself.
+
+1. **Create the environment.** Settings → Environments → **New environment**, named `release`.
+2. **Leave Required reviewers off.** The release tag is the approval ([Who can start a release](#who-can-start-a-release)). If you tick it anyway, every release waits in Actions until you approve it, and the checks still pass.
+3. **Limit it to release tags.** Under **Deployment branches and tags**, choose **Selected branches and tags**, then **Add deployment branch or tag rule** with ref type **Tag** and the pattern `v*.*.*`. Add no branch rule.
+4. **Add the signing secrets to the environment.** Never add them to the repository or an organization: only the signing job, in an environment that admits only release tags, can then read them. `gh secret set` reads each value from a pipe or a prompt, so it stays out of your shell history:
+
+   ```sh
+   base64 < ~/.config/pawisdom/release/pawisdom-release.jks | tr -d '\n' \
+     | gh secret set PAWISDOM_KEYSTORE_BASE64 --env release
+   gh secret set PAWISDOM_STORE_PASSWORD --env release   # paste the keystore password
+   gh secret set PAWISDOM_KEY_PASSWORD --env release     # the same password: PKCS12 keeps one
+   printf pawisdom | gh secret set PAWISDOM_KEY_ALIAS --env release
+   ```
+
+5. **Protect release tags** as described in [Tag protection](#tag-protection).
+6. **Check the settings** from a clone:
+
+   ```sh
+   GITHUB_REPOSITORY=cnhy-nero-diskard/pawisdom python3 -I tool/release.py protections --tag v0.2.0
+   ```
+
+   Every check line must start with `ok`; the final `NOTE` is a manual UI check, not a failed check. Eligibility has `contents: read` and `actions: read` for the environment and deployment-branch-policy APIs; it has no Actions write permission or signing secrets. The read-only token cannot inspect ruleset bypass lists; verify those in the Settings UI as described in [Tag protection](#tag-protection). The workflow runs the same check first and fails closed on any unreadable setting. A local probe does not prove the configured token can read the settings: on the first release, check that the Eligibility summary passes with the workflow token. If the repository becomes private and the token can't read them, the check fails closed.
+
+### The release workflow
+
+`.github/workflows/release.yml` runs on every pushed tag that looks like `v1.2.3`; start it with `tool/release_tag.sh`. Its jobs run in order, each with only the access it needs. None of them gets Firebase configuration, a Jev key or an App Check debug token.
+
+| Job | Access | What it does |
+|---|---|---|
+| Eligibility | Contents and Actions read | `tool/release.py protections`, then `tool/release.py check`. The Actions read permission lets it inspect the release environment and deployment tag policy. The job summary lists the tag, commit, version, code and APK name. |
+| Signed build | Read; the `release` environment | Runs only for release tags. It is the only job with the signing secrets. `tool/sign_release.sh` restores the key under `$RUNNER_TEMP`, runs `tool/build_release.sh public`, removes the key on every exit and hands on only the APK and its `.sha256`, as a run artifact kept for one day, with the APK's SHA-256 as the job's digest. It uses no caches. |
+| Public start | Read | `tool/smoke_public_apk.sh` on a new emulator. |
+| Publication | Contents write; no secrets | `tool/release.py publish`. It checks the tag and versions again, then checks that the pair matches the digest. It stages notes and both files in a draft and downloads them to verify them. Immediately before promotion, it refreshes `origin/main`, re-reads published releases, and reruns eligibility; a now-stale release stays a draft. It checks the tag once more, then marks the release stable and latest. |
+
+Releases run one at a time. `queue: max` lets up to 100 pending runs wait instead of replacing the previous pending tag; additional runs beyond that limit are canceled and must be re-run. Queued runs recheck current main and published history before signing and again before promotion, so a lower or stale version cannot replace a newer release. GitHub's queue order is based on when runs start waiting, not tag dispatch time. The final eligibility read and GitHub's promotion are not atomic, so coordinate manual repair-code allocation and any out-of-band publication with releases; a change after that final read can still race promotion.
+
+### Recover a failed release
+
+Before promotion, a failed run leaves its staged files in an unpublished draft, and any previous stable release remains available. Once the promotion request is attempted, however, GitHub may have published the release even if the response or the later latest-release lookup failed. Read the job summary before retrying; publication code reconciles the specific release and latest state without changing published assets.
+
+- **Eligibility failed.** Nothing was signed. If a protection is missing, fix the setting and use **Re-run all jobs**. If the tag itself is ineligible, it can't be moved: fix `main` and release the next patch version.
+- **Signed build or Public start failed.** Nothing was uploaded. For a passing problem, such as an emulator that didn't boot, use **Re-run failed jobs**. Otherwise fix the cause on `main` and release the next patch version.
+- **Publication failed before promotion.** If the summary says the release was not published and remains a draft, a passing problem such as an interrupted upload can be retried with **Re-run failed jobs** within a day, while the run's artifact still exists. Publication resumes the workflow-created draft, replaces its unpublished leftovers, verifies the pair and then promotes it. If the artifact has expired, use **Re-run all jobs**, which builds the same commit and code again.
+- **Promotion was attempted.** If the summary says the release was published but latest verification failed, do not retry: inspect the existing release and the latest stable release in GitHub. If the summary says publication status is unknown, inspect the existing release and latest state before any retry. A retry refuses an already-published tag without changing it.
+- **Publication refuses the draft.** It leaves a draft alone when someone else created it, when it holds files other than the pair, or when the tag has several drafts. Open the draft under Releases, and if you want to keep anything, compare its APK's `shasum -a 256` with the run's digest. Then delete the drafts for the tag and re-run Publication.
+- **The tag moved, or a digest doesn't match.** Treat it as tampering and don't re-run. Delete the draft, check the tag rulesets and the environment, and find out what happened before you release the next patch version.
+
+To halt distribution, disable the workflow under Actions → Release → **Disable workflow**. Published releases are never edited or replaced: ship a correction as a higher version with a higher code.
+
+### Dry run
+
+Before the first release, and after changing the workflow or the release scripts:
+
+1. Run `flutter test test/release`. It uses fixture repositories and a fake GitHub API, and nothing reaches GitHub.
+2. Build a real pair with a throwaway key. Create the key with `keytool` in a temporary folder and export it in the four `PAWISDOM_*` secret variables, its fingerprint in `PAWISDOM_RELEASE_CERT`, and a temporary `RUNNER_TEMP`. Then run `tool/sign_release.sh 0.2.0 6 <tmp>/assets`.
+3. Run `tool/smoke_public_apk.sh <tmp>/assets/pawisdom-0.2.0+6-public.apk` on an emulator.
+4. Publish that pair to the fake API: `PAWISDOM_DRY_RUN_ASSETS=<tmp>/assets flutter test test/release/dry_run_test.dart`.
+5. Run `tool/release_tag.sh --dry-run`. It runs the protections check from [Set up the release environment](#set-up-the-release-environment) and the eligibility check for the version on `main` against GitHub, and creates no tag.
+
+The first real tag then runs straight through: no job waits for approval.
+
+### Walk-through: the first release
+
+The state before the first release:
+
+- The mark on `main` is **5**. The transition (bridge) build is code **4**, reserved in [PR #21](https://github.com/cnhy-nero-diskard/pawisdom/pull/21). The device check on 2026-12-16 then installed a locally built public APK with code **5** on the owner's phone, so the mark covers it too.
+- No release is published.
+
+So the first release needs a code above 5. `tool/release.py next --bump minor` suggests `0.2.0+6`. With `pubspec.yaml` at `0.2.0+6`, `tool/release_tag.sh` tags `v0.2.0`, and the check reports `pawisdom-0.2.0+6-public.apk`. Code 6 installs over both bridge 4 and the test build 5.
+
+A device that skipped the bridge reaches the migration gate in 0.2.0+6. It needs a **repair build**: a transition build above the installed public code.
+
+1. Pick the repair code above every code issued so far: 7.
+2. Raise the mark to 7 on `main` in a pull request, then build and install the repair build: `tool/build_release.sh personal --build-number 7`, and `adb install -r` without uninstalling.
+3. The next release needs a code above 7. If `main` already had `0.2.1+7` for it, the script now refuses `v0.2.1`. Raise it to `0.2.1+8` in a pull request (`tool/release.py next --bump patch` prints that) and run `tool/release_tag.sh` again.
+4. Install 0.2.1+8 on the repaired device directly. It's above 7, so it installs over the repair build and keeps the app's data. That device then follows stable releases again.
+
 ## Distribution
 
-- **Now: personal builds only.** They go straight to the owner's own devices.
-- **Public releases wait for the runtime Firebase connection.** Until the app can connect to a Firebase project its user supplies, a public APK either can't do anything or would point at someone's personal project. That feature is tracked in [#17](https://github.com/cnhy-nero-diskard/pawisdom/issues/17). Public releases also need:
-  - **A GitHub Actions release workflow.** It runs on `v*.*.*` tags reachable from `main`, in a protected `release` environment that only the owner can approve. That environment holds only the base64 keystore and the `key.properties` values. The job:
-    1. writes `key.properties` under `$RUNNER_TEMP` and sets `PAWISDOM_KEY_PROPERTIES`
-    2. runs `tool/build_release.sh public` with the version derived from the tag
-    3. publishes the APK with its `.sha256`
-
-    It gets no Firebase config, Jev key or debug token. Its signing secrets need a change to CI's "Isolated checks" requirement.
-  - **An in-app updater.** It checks the package name, a higher version code, the `.sha256` asset and that the new APK's signer matches the installed app. Android also refuses an update from another signer. It needs `REQUEST_INSTALL_PACKAGES`.
+- **Personal builds** go straight to the owner's own devices, never through a release.
+- **Stable public releases** come only from the release workflow, from a release tag only the owner can create ([Stable releases](#stable-releases)). A public build carries no Firebase configuration: its users connect their own project at runtime ([#17](https://github.com/cnhy-nero-diskard/pawisdom/issues/17)).
+- **An in-app updater** comes next. It checks the package name, a higher version code, the `.sha256` asset and that the new APK's signer matches the installed app. Android also refuses an update from another signer. It needs `REQUEST_INSTALL_PACKAGES`.
 - **Android developer verification.** Google is extending developer verification to all certified Android devices in 2027. It started on 2026-09-30 in Brazil, Indonesia, Singapore and Thailand. Once it applies, installing a directly downloaded APK needs the developer to be verified and `dev.diskard.pawisdom` to be registered with an APK signed by this key. `adb install` stays exempt. A free limited-distribution account covers a capped number of devices (reported as 20 or 50), and a Play Console account can register apps distributed outside Play. Register before it reaches your country; tracked in [#18](https://github.com/cnhy-nero-diskard/pawisdom/issues/18).
 
 ## Firebase setup for a release build

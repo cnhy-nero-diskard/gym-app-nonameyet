@@ -84,10 +84,16 @@ package="$("$aapt2" dump packagename "$apk" 2>/dev/null || true)"
 if [[ "$package" == "dev.diskard.pawisdom" ]]; then pass "package $package"; else fail "package is '${package:-unknown}', expected dev.diskard.pawisdom"; fi
 
 # Contents: entries are often deflated, so scan the unpacked files rather than the archive.
+# Each entry gets its own numbered folder: R8 names resources that differ only in case, such
+# as res/9n.9.png and res/9N.9.png, which collide on a case-insensitive file system.
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/apk" "$work/needles"
-unzip -q "$apk" -d "$work/apk"
+python3 -I -c 'import os, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as apk:
+    for index, entry in enumerate(apk.infolist()):
+        if not entry.is_dir():
+            apk.extract(entry, os.path.join(sys.argv[2], str(index)))' "$apk" "$work/apk"
 
 # Exact local secret values, written to private files so they never reach arguments or output.
 json_value() { python3 -I -c 'import json,sys
@@ -109,7 +115,7 @@ if [[ -f "$define_file" ]]; then
 fi
 
 entries_with() { # grep args...; prints matching APK entries, comma separated
-  (cd "$work/apk" && grep -r -l -a "$@" . 2>/dev/null | sed 's|^\./||' | sort | paste -sd, - | sed 's/,/, /g')
+  (cd "$work/apk" && grep -r -l -a "$@" . 2>/dev/null | sed 's|^\./[0-9]*/||' | sort | paste -sd, - | sed 's/,/, /g')
 }
 
 firebase_found=""
