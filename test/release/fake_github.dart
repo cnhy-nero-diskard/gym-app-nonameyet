@@ -58,6 +58,9 @@ class FakeGitHub {
   int _ids = 0;
   int? latestId;
   int pageSize = 100;
+  int latestFailures = 0;
+  int publishedReleaseReadFailures = 0;
+  bool failPromotionResponseAfterCommit = false;
   String generatedNotes =
       "## What's Changed\n* Generated from merged pull requests";
 
@@ -318,12 +321,22 @@ class FakeGitHub {
             _releaseJson(release),
         ]);
       case 'GET' when route == '/releases/latest':
+        if (latestFailures > 0) {
+          latestFailures--;
+          return send(503, {'message': 'latest temporarily unavailable'});
+        }
         final latest = latestId == null ? null : release(latestId!);
         return latest == null
             ? send(404, {'message': 'Not Found'})
             : send(200, _releaseJson(latest));
       case 'GET' when match(r'/releases/(\d+)') != null:
         final found = release(int.parse(match(r'/releases/(\d+)')![1]!));
+        if (found != null && !found.draft && publishedReleaseReadFailures > 0) {
+          publishedReleaseReadFailures--;
+          return send(503, {
+            'message': 'published release temporarily unavailable',
+          });
+        }
         return found == null
             ? send(404, {'message': 'Not Found'})
             : send(200, _releaseJson(found));
@@ -357,6 +370,10 @@ class FakeGitHub {
         }
         if (json['draft'] case final bool draft) found.draft = draft;
         if (!found.draft && json['make_latest'] == 'true') latestId = found.id;
+        if (!found.draft && failPromotionResponseAfterCommit) {
+          failPromotionResponseAfterCommit = false;
+          return send(502, {'message': 'promotion response was lost'});
+        }
         return send(200, _releaseJson(found));
       case 'DELETE' when match(r'/releases/assets/(\d+)') != null:
         final id = int.parse(match(r'/releases/assets/(\d+)')![1]!);

@@ -52,6 +52,10 @@ class Ineligible(Exception):
     """The tag can't be released, or eligibility can't be verified."""
 
 
+class AlreadyPublished(Ineligible):
+    """The tag is already public and must not be changed."""
+
+
 class ApiError(Exception):
     def __init__(self, message, status=None):
         super().__init__(message)
@@ -189,7 +193,9 @@ def check(tag, releases, expect_commit=None, main="origin/main", baseline=RUNTIM
     history = published_history(releases)
     for published_tag, published_version, published_code in history:
         if published_tag == tag or published_version == version_tuple:
-            raise Ineligible(f"{published_tag} is already published; published releases never change")
+            raise AlreadyPublished(
+                f"{published_tag} is already published; published releases never change"
+            )
         if published_code == code:
             raise Ineligible(f"version code {code} was already published in {published_tag}")
     if history:
@@ -335,8 +341,18 @@ TAG_RULES = ("creation", "update", "deletion")
 
 
 def ref_matches(pattern, ref):
-    """Whether a ruleset's ref pattern covers ref, as GitHub's fnmatch patterns do."""
-    return pattern == "~ALL" or fnmatch.fnmatchcase(ref, pattern)
+    """Match GitHub's pathname-aware ref patterns; None means unsupported/ambiguous."""
+    if pattern == "~ALL":
+        return True
+    if not isinstance(pattern, str) or "\\" in pattern or "**" in pattern:
+        return None
+    pattern_parts, ref_parts = pattern.split("/"), ref.split("/")
+    if len(pattern_parts) != len(ref_parts):
+        return False
+    return all(
+        fnmatch.fnmatchcase(value, pattern)
+        for pattern, value in zip(pattern_parts, ref_parts)
+    )
 
 
 def protections(github, tag):
@@ -403,8 +419,10 @@ def ruleset_problems(github, tag):
                 continue
             ruleset = github.json("GET", f"/rulesets/{summary['id']}")
             names = (ruleset.get("conditions") or {}).get("ref_name") or {}
-            if any(ref_matches(p, ref) for p in names.get("include") or []) and not any(
-                ref_matches(p, ref) for p in names.get("exclude") or []
+            includes = [ref_matches(p, ref) for p in names.get("include") or []]
+            excludes = [ref_matches(p, ref) for p in names.get("exclude") or []]
+            if any(result is True for result in includes) and not any(
+                result is not False for result in excludes
             ):
                 covered.update(rule.get("type") for rule in ruleset.get("rules") or [])
     except ApiError as error:
@@ -427,6 +445,10 @@ def command_protections(args):
         return 1
     print(f"ok    the {ENVIRONMENT} environment requires a reviewer and allows only release tags")
     print(f"ok    active tag rulesets restrict creating, updating and deleting {args.tag}")
+    print(
+        "NOTE  verify ruleset bypass lists and the environment's reviewer and admin-bypass "
+        "settings in GitHub UI; this read-only check cannot confirm them"
+    )
     return 0
 
 
@@ -436,6 +458,14 @@ SIGNATURE = re.compile(r"\n?-----BEGIN (PGP|SSH) SIGNATURE-----.*\Z", re.DOTALL)
 
 class PublishError(Exception):
     """Publication stopped before the release became public."""
+
+
+class PromotionError(Exception):
+    """Promotion was attempted, but its final state could not be confirmed safely."""
+
+    def __init__(self, message, outcome):
+        super().__init__(message)
+        self.outcome = outcome
 
 
 def sha256_of(path):
@@ -506,6 +536,83 @@ def refresh_main():
         raise Ineligible("current origin/main can't be refreshed") from None
 
 
+def reconcile_promotion(
+    github, release_id, tag, cause, *, latest_checked=False, latest=None, latest_error=None
+):
+    """Read-only reconciliation after promotion; returns only when latest is confirmed."""
+    try:
+        release = github.json("GET", f"/releases/{release_id}")
+    except (ApiError, ValueError) as error:
+        release = None
+        release_error = str(error)
+    else:
+        release_error = None
+        if not isinstance(release, dict) or release.get("id") != release_id:
+            release = None
+            release_error = "the release lookup returned an unexpected response"
+
+    if not latest_checked:
+        try:
+            latest = github.json("GET", "/releases/latest")
+        except (ApiError, ValueError) as error:
+            latest_error = str(error)
+        else:
+            latest_error = None
+
+    latest_is_stable = (
+        isinstance(latest, dict)
+        and latest.get("id") is not None
+        and latest.get("draft") is False
+        and latest.get("prerelease") is False
+    )
+    release_is_stable = (
+        release is not None
+        and release.get("draft") is False
+        and release.get("prerelease") is False
+    )
+    if latest_is_stable and latest.get("id") == release_id:
+        if release is None or release_is_stable:
+            return release or latest
+        raise PromotionError(
+            f"{tag} publication status is unknown: latest and the specific release disagree; "
+            f"{cause}",
+            "unknown",
+        )
+
+    if release is not None and release.get("draft") is False:
+        if latest_is_stable and latest.get("id") != release_id:
+            raise PromotionError(
+                f"{tag} is published but is not the latest stable release "
+                f"(latest release ID {latest.get('id')}); {cause}",
+                "published-not-latest",
+            )
+        raise PromotionError(
+            f"{tag} is published, but latest verification failed: "
+            f"{latest_error or 'the latest stable release was not confirmed'}; {cause}",
+            "published-latest-unknown",
+        )
+
+    if release is not None and release.get("draft") is True:
+        raise PromotionError(
+            f"{tag} was not published; its release is still a draft after the promotion "
+            f"attempt: {cause}",
+            "not-published",
+        )
+
+    detail = (
+        "the specific release could not be confirmed "
+        f"({release_error or 'unknown response'})"
+    )
+    if latest_error:
+        detail += f" and latest could not be read ({latest_error})"
+    elif isinstance(latest, dict):
+        detail += f"; latest is release ID {latest.get('id', 'unknown')}"
+    raise PromotionError(
+        f"{tag} publication status is unknown: {detail}; {cause}",
+        "unknown",
+    )
+
+
 def tag_notes(message):
     """An annotated tag's reviewed notes, or None when it has nothing beyond a title."""
     text = SIGNATURE.sub("", message or "").strip()
@@ -554,7 +661,7 @@ def stage_and_publish(
 
     existing = [r for r in github.paginate("/releases") if r.get("tag_name") == tag]
     if any(not release.get("draft") for release in existing):
-        raise PublishError(f"{tag} is already published; published releases never change")
+        raise AlreadyPublished(f"{tag} is already published; published releases never change")
     if len(existing) > 1:
         raise PublishError(f"{tag} has {len(existing)} drafts: delete them and re-run")
     name = f"Pawisdom {version}"
@@ -630,16 +737,61 @@ def stage_and_publish(
     )
     log(f"ok    {tag} remains eligible against current main and published releases")
     expect_tag(github, tag, commit)
-    published = github.json(
-        "PATCH",
-        f"/releases/{draft['id']}",
-        {"draft": False, "prerelease": False, "make_latest": "true"},
-    )
-    if published.get("draft") or published.get("prerelease"):
-        raise PublishError(f"{tag} didn't become a stable release")
-    latest = github.json("GET", "/releases/latest")
-    if latest.get("id") != published.get("id"):
-        raise PublishError(f"{tag} was published but isn't the latest release")
+    try:
+        published = github.json(
+            "PATCH",
+            f"/releases/{draft['id']}",
+            {"draft": False, "prerelease": False, "make_latest": "true"},
+        )
+    except (ApiError, ValueError) as error:
+        published = reconcile_promotion(
+            github, draft["id"], tag, f"the promotion response failed: {error}"
+        )
+        log(
+            f"ok    {tag} is the latest stable release, confirmed after a lost promotion response"
+        )
+        return published
+    if (
+        not isinstance(published, dict)
+        or published.get("id") != draft["id"]
+        or published.get("draft") is not False
+        or published.get("prerelease") is not False
+    ):
+        published = reconcile_promotion(
+            github,
+            draft["id"],
+            tag,
+            "the promotion response did not confirm a stable release",
+        )
+        log(f"ok    {tag} is the latest stable release, confirmed by reconciliation")
+        return published
+    try:
+        latest = github.json("GET", "/releases/latest")
+    except (ApiError, ValueError) as error:
+        return reconcile_promotion(
+            github,
+            draft["id"],
+            tag,
+            "the latest-release lookup failed",
+            latest_checked=True,
+            latest_error=str(error),
+        )
+    if (
+        not isinstance(latest, dict)
+        or latest.get("id") != draft["id"]
+        or latest.get("draft") is not False
+        or latest.get("prerelease") is not False
+    ):
+        published = reconcile_promotion(
+            github,
+            draft["id"],
+            tag,
+            "latest-release verification returned a different release",
+            latest_checked=True,
+            latest=latest,
+        )
+        log(f"ok    {tag} is the latest stable release, confirmed by reconciliation")
+        return published
     log(f"ok    {tag} is the latest stable release")
     return published
 
@@ -665,6 +817,30 @@ def command_publish(args):
             main=args.main,
             baseline=args.runtime_baseline,
         )
+    except AlreadyPublished as problem:
+        print(f"FAIL  {problem}")
+        print(f"\n{args.tag} is already published; published releases are never changed.")
+        return 1
+    except PromotionError as problem:
+        print(f"FAIL  {problem}")
+        if problem.outcome == "unknown":
+            print(
+                f"\nPublication status for {args.tag} is unknown. Check the existing release "
+                "in GitHub before retrying."
+            )
+        elif problem.outcome == "published-latest-unknown":
+            print(
+                f"\n{args.tag} was published, but latest verification failed. Do not retry; "
+                "check the existing release and latest release in GitHub."
+            )
+        elif problem.outcome == "published-not-latest":
+            print(
+                f"\n{args.tag} was published but is not latest. Do not retry; inspect the "
+                "existing release and latest release in GitHub."
+            )
+        else:
+            print(f"\n{args.tag} was not published; the existing release remains a draft.")
+        return 1
     except (Ineligible, PublishError, ApiError) as problem:
         print(f"FAIL  {problem}")
         print(f"\n{args.tag} was not published. A draft stays unpublished; see docs/release.md.")

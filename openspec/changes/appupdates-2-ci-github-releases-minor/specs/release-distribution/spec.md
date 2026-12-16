@@ -19,3 +19,11 @@ Each stable GitHub Release SHALL include nonempty notes, one verified universal 
 #### Scenario: Incomplete release
 - **WHEN** verification fails, an asset is missing or upload is interrupted
 - **THEN** the incomplete release stays unpublished and the previous stable download remains available
+
+#### Scenario: Promotion outcome is uncertain
+- **WHEN** the promotion request or latest-release verification fails after promotion was attempted
+- **THEN** the publisher reads the specific release and latest state without changing published assets, reports whether publication succeeded, and requires checking the existing release before retrying if the outcome remains unknown
+
+#### Scenario: Protections preflight passes
+- **WHEN** the read-only preflight reports matching active tag rules and a configured environment
+- **THEN** the owner still verifies ruleset bypass lists and environment reviewer/admin-bypass settings in GitHub UI before approving a release

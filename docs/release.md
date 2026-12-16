@@ -228,6 +228,8 @@ Release tags decide what gets signed, so only the owner can create them and nobo
 1. **Release tags: owner only.** Enforcement **Active**, target `v*` (Include by pattern), rule **Restrict creations**. Add **Repository admin** to the bypass list, so only the owner can push a new release tag.
 2. **Release tags: immutable.** Enforcement **Active**, target `v*`, rules **Restrict updates**, **Restrict deletions** and **Block force pushes**. Leave the bypass list empty.
 
+The read-only preflight checks matching refs and rule types, but GitHub omits `bypass_actors` for callers without ruleset write access. Verify both bypass lists in this UI before the first release and after any ruleset change; a passing preflight does not prove who can bypass a rule.
+
 Also turn on **Release immutability** under Settings → General → **Releases**, if your repository offers it. Once a release is published, GitHub then refuses any change to its assets and tag. The workflow never replaces a published asset either way.
 
 ### Owner approval
@@ -244,7 +246,7 @@ A tag only starts the workflow. The signing job waits for the owner's approval i
 Do this once, before the first release tag. These are live repository settings, so do them yourself.
 
 1. **Create the environment.** Settings → Environments → **New environment**, named `release`.
-2. **Require your approval.** Tick **Required reviewers** and add yourself. Leave **Prevent self-review** off, because you are the only reviewer. Clear **Allow administrators to bypass configured protection rules**, so every run waits for an explicit approval.
+2. **Require your approval.** Tick **Required reviewers** and add yourself. Leave **Prevent self-review** off, because you are the only reviewer. Clear **Allow administrators to bypass configured protection rules**, so every run waits for an explicit approval. The preflight cannot prove these UI settings; verify the reviewer and admin-bypass setting here.
 3. **Limit it to release tags.** Under **Deployment branches and tags**, choose **Selected branches and tags**, then **Add deployment branch or tag rule** with ref type **Tag** and the pattern `v*.*.*`. Add no branch rule.
 4. **Add the signing secrets to the environment.** Never add them to the repository or an organization: only the signing job, which waits for your approval, can then read them. `gh secret set` reads each value from a pipe or a prompt, so it stays out of your shell history:
 
@@ -263,7 +265,7 @@ Do this once, before the first release tag. These are live repository settings, 
    GITHUB_REPOSITORY=cnhy-nero-diskard/pawisdom python3 -I tool/release.py protections --tag v0.2.0
    ```
 
-   Every line must start with `ok`. Eligibility has `contents: read` and `actions: read` for the environment and deployment-branch-policy APIs; it has no Actions write permission or signing secrets. The workflow runs the same check first and fails closed on any unreadable setting. A local probe does not prove the configured token can read the settings: on the first tag run, verify the Eligibility summary passes with the workflow token, and do not approve **Signed build** until it does. If the repository becomes private and the token can't read them, the check fails closed.
+   Every check line must start with `ok`; the final `NOTE` is a manual UI check, not a failed check. Eligibility has `contents: read` and `actions: read` for the environment and deployment-branch-policy APIs; it has no Actions write permission or signing secrets. The read-only token cannot inspect ruleset bypass lists, and the summary does not prove the environment's reviewer or admin-bypass settings. Verify those in the Settings UI as described above. The workflow runs the same check first and fails closed on any unreadable setting. A local probe does not prove the configured token can read the settings: on the first tag run, verify the Eligibility summary passes with the workflow token, and do not approve **Signed build** until it does. If the repository becomes private and the token can't read them, the check fails closed.
 
 ### The release workflow
 
@@ -280,11 +282,12 @@ Releases run one at a time. `queue: max` lets up to 100 pending runs wait instea
 
 ### Recover a failed release
 
-A failed run never leaves a partial release public. Anything already staged stays in a draft, which only collaborators can see, and the previous stable release stays the latest.
+Before promotion, a failed run leaves its staged files in an unpublished draft, and any previous stable release remains available. Once the promotion request is attempted, however, GitHub may have published the release even if the response or the later latest-release lookup failed. Read the job summary before retrying; publication code reconciles the specific release and latest state without changing published assets.
 
 - **Eligibility failed.** Nothing was signed. If a protection is missing, fix the setting and use **Re-run all jobs**. If the tag itself is ineligible, it can't be moved: fix `main` and release the next patch version.
 - **Signed build or Public start failed.** Nothing was uploaded. For a passing problem, such as an emulator that didn't boot, use **Re-run failed jobs**; the signing job waits for your approval again. Otherwise fix the cause on `main` and release the next patch version.
-- **Publication failed.** The job's summary says why. After a passing problem, such as an interrupted upload or an API error, use **Re-run failed jobs** within a day, while the run's artifact still exists. Publication then resumes the draft the workflow created: it removes the draft's leftover files, uploads the verified pair again, verifies it and publishes it. If the artifact has expired, use **Re-run all jobs**, which needs your approval and builds the same commit and code again.
+- **Publication failed before promotion.** If the summary says the release was not published and remains a draft, a passing problem such as an interrupted upload can be retried with **Re-run failed jobs** within a day, while the run's artifact still exists. Publication resumes the workflow-created draft, replaces its unpublished leftovers, verifies the pair and then promotes it. If the artifact has expired, use **Re-run all jobs**, which needs your approval and builds the same commit and code again.
+- **Promotion was attempted.** If the summary says the release was published but latest verification failed, do not retry: inspect the existing release and the latest stable release in GitHub. If the summary says publication status is unknown, inspect the existing release and latest state before any retry. A retry refuses an already-published tag without changing it.
 - **Publication refuses the draft.** It leaves a draft alone when someone else created it, when it holds files other than the pair, or when the tag has several drafts. Open the draft under Releases, and if you want to keep anything, compare its APK's `shasum -a 256` with the run's digest. Then delete the drafts for the tag and re-run Publication.
 - **The tag moved, or a digest doesn't match.** Treat it as tampering and don't re-run. Delete the draft, check the tag rulesets and the environment, and find out what happened before you release the next patch version.
 

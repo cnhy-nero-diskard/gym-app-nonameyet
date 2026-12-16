@@ -68,17 +68,13 @@ void main() {
 
   String printed(ProcessResult result) => '${result.stdout}${result.stderr}';
 
-  void expectNotPublished(
-    ProcessResult result,
-    String reason, {
-    int alreadyPublished = 0,
-  }) {
+  void expectNotPublished(ProcessResult result, String reason) {
     expect(result.exitCode, 1, reason: printed(result));
     expect(result.stdout, contains(reason));
     expect(result.stdout, contains('v0.2.0 was not published'));
     expect(
       github.releases.where((r) => r.tag == 'v0.2.0' && !r.draft),
-      hasLength(alreadyPublished),
+      isEmpty,
       reason: 'no new release for v0.2.0 became public',
     );
     expect(
@@ -125,6 +121,86 @@ void main() {
       expect(github.writes.last, startsWith('PATCH'));
       expect(github.writes, isNot(contains(startsWith('DELETE'))));
       expect(result.stdout, contains('v0.2.0 is the latest stable release'));
+    },
+  );
+
+  test(
+    'a failed latest lookup reports the already-published release accurately',
+    () async {
+      github.addRelease('v0.1.9', code: 5);
+      final previous = github.releases.single;
+      final previousAssets = {
+        for (final asset in previous.assets) asset.name: [...asset.bytes],
+      };
+      github.latestFailures = 1;
+
+      final result = await publish();
+
+      expect(result.exitCode, 1, reason: printed(result));
+      expect(
+        result.stdout,
+        contains('v0.2.0 is published, but latest verification failed'),
+      );
+      expect(
+        result.stdout,
+        contains('v0.2.0 was published, but latest verification failed'),
+      );
+      expect(github.releases.last.draft, isFalse);
+      expect(github.latestId, github.releases.last.id);
+      expect(
+        {for (final asset in previous.assets) asset.name: asset.bytes},
+        previousAssets,
+        reason: 'published assets are never changed',
+      );
+      final promotion = indexOf('PATCH');
+      expect(
+        github.log.skip(promotion + 1),
+        everyElement(startsWith('GET ')),
+        reason:
+            'reconciliation reads state and never mutates a published release',
+      );
+    },
+  );
+
+  test(
+    'a committed promotion with an error response is reconciled as success',
+    () async {
+      github.failPromotionResponseAfterCommit = true;
+
+      final result = await publish();
+
+      expect(result.exitCode, 0, reason: printed(result));
+      expect(
+        result.stdout,
+        contains('confirmed after a lost promotion response'),
+      );
+      expect(result.stdout, contains('v0.2.0 is published:'));
+      expect(github.releases.single.draft, isFalse);
+      expect(github.latestId, github.releases.single.id);
+      final promotion = indexOf('PATCH');
+      expect(github.log.skip(promotion + 1), [
+        'GET /repos/$fakeRepo/releases/1',
+        'GET /repos/$fakeRepo/releases/latest',
+      ]);
+    },
+  );
+
+  test(
+    'unavailable reconciliation reports publication status as unknown',
+    () async {
+      github.latestFailures = 1;
+      github.publishedReleaseReadFailures = 1;
+
+      final result = await publish();
+
+      expect(result.exitCode, 1, reason: printed(result));
+      expect(result.stdout, contains('publication status is unknown'));
+      expect(
+        result.stdout,
+        contains('Check the existing release in GitHub before retrying'),
+      );
+      expect(github.releases.single.draft, isFalse);
+      expect(github.writes.last, startsWith('PATCH'));
     },
   );
 
@@ -269,11 +345,10 @@ void main() {
   group('existing releases', () {
     test('a published tag is never published again', () async {
       final published = github.addRelease('v0.2.0', code: 6);
-      expectNotPublished(
-        await publish(),
-        'v0.2.0 is already published',
-        alreadyPublished: 1,
-      );
+      final result = await publish();
+      expect(result.exitCode, 1, reason: printed(result));
+      expect(result.stdout, contains('v0.2.0 is already published'));
+      expect(result.stdout, contains('published releases are never changed'));
       expect(github.writes, isEmpty);
       expect(published.assets.map((a) => a.state), ['uploaded', 'uploaded']);
     });

@@ -45,6 +45,10 @@ void main() {
       result.stdout,
       contains('restrict creating, updating and deleting v0.2.0'),
     );
+    expect(
+      result.stdout,
+      contains('verify ruleset bypass lists and the environment\'s reviewer'),
+    );
     expect(github.writes, isEmpty, reason: 'the check only reads');
   });
 
@@ -174,6 +178,47 @@ void main() {
       expectUnprotected(
         await protections(),
         'no active tag ruleset restricts update or deletion for v0.2.0',
+      );
+    });
+
+    test('a wildcard include cannot cross a ref path separator', () async {
+      github.rulesets[0] = FakeGitHub.tagRuleset(
+        1,
+        'Release tags: owner only',
+        ['creation'],
+        include: ['refs/*'],
+      );
+      expectUnprotected(
+        await protections(),
+        'no active tag ruleset restricts creation for v0.2.0',
+      );
+    });
+
+    test('a wildcard exclude cannot cross a ref path separator', () async {
+      github.rulesets[1] = FakeGitHub.tagRuleset(
+        2,
+        'Release tags: immutable',
+        ['update', 'deletion'],
+        exclude: ['refs/*'],
+      );
+      final result = await protections();
+      expect(result.exitCode, 0, reason: '${result.stdout}');
+      expect(
+        result.stdout,
+        contains('restrict creating, updating and deleting'),
+      );
+    });
+
+    test('an ambiguous recursive wildcard fails closed', () async {
+      github.rulesets[0] = FakeGitHub.tagRuleset(
+        1,
+        'Release tags: owner only',
+        ['creation'],
+        include: ['refs/**'],
+      );
+      expectUnprotected(
+        await protections(),
+        'no active tag ruleset restricts creation for v0.2.0',
       );
     });
 
