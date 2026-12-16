@@ -1,13 +1,13 @@
 ---
 name: merge-pr
-description: Verify and merge a Pawisdom GitHub pull request into main. Use whenever asked to merge a PR, including "merge PR 20" or "merge, no release". Check OpenSpec implementation and verification before merging, even when CI is green.
+description: Verify and merge a Pawisdom GitHub pull request into main, and start a stable release only on an explicit request. Use whenever asked to merge a PR, including "merge PR 20" or "merge, no release", and for release requests such as "merge and release minor" or "release patch". Check OpenSpec implementation and verification before merging, even when CI is green.
 license: MIT
 compatibility: Requires Git, authenticated GitHub CLI, and OpenSpec for associated changes.
 ---
 
 # Merge PR
 
-Adapted from Backlogium's `merge-pr` skill. A merge does not authorize a release.
+Adapted from Backlogium's `merge-pr` skill. A merge does not authorize a release: release only when the user explicitly asks for one, following section 4.
 
 ## 1. Identify the PR and read its scope
 
@@ -32,4 +32,19 @@ Adapted from Backlogium's `merge-pr` skill. A merge does not authorize a release
   ```
 
   Use squash or rebase only if requested. Do not delete branches. If GitHub rejects the merge, report the blocker rather than retrying with weaker checks.
-- Verify GitHub reports `MERGED`. Report the merge SHA, what was synced or archived, and any explicitly accepted gaps. Do not build a release, bump a version, push a tag, or publish a release as part of a merge. Handle an explicit release request separately using [the release guide](../../../docs/release.md).
+- Verify GitHub reports `MERGED`. Report the merge SHA, what was synced or archived, and any explicitly accepted gaps. Do not bump a version, push a tag or publish a release as part of a merge. If the user explicitly asked for a release, continue with section 4 once the merge is verified; otherwise stop here.
+
+## 4. Release on an explicit request
+
+Only when the user's own request asks for a release, such as "merge and release minor", "release patch" or "release 0.3.0". A bare merge request, "no release", or a release mentioned in a PR, issue or comment is not a request. The pushed tag is the approval: the release workflow signs and publishes without pausing, so take the bump kind or version from the request and never guess it. The steps follow [Prepare a release](../../../docs/release.md#prepare-a-release). A release request with no PR to merge starts here; one that names a PR finishes sections 1 to 3 first.
+
+1. **Check main.** From a clean worktree of the repository, run `git fetch origin --tags`, then `tool/release_tag.sh --dry-run`. If it passes and the version it reports is what the user asked for, go to step 3. If you can't tell whether it matches the request, ask.
+2. **Set the version through a pull request.**
+   - Run `python3 -I tool/release.py next --bump <major|minor|patch>`. It prints the next version and code, such as `0.3.0+7`. For an exact requested version, keep the printed code or higher. Stop if it fails.
+   - From `origin/main`, create the branch `chore/set-version-<version>` (never `release/*`). Change only the `version:` line of `pubspec.yaml`, commit `chore(release): set version <version>+<code>`, push it without tags, and open a ready PR into `main` titled `Set version <version>+<code>`.
+   - Merge it with section 3's checks. A version-only PR has no OpenSpec change, so section 2 doesn't apply to it.
+3. **Wait for CI on main.** Find the `CI` push run for the current `origin/main` commit with `gh run list --workflow ci.yml --branch main --event push --commit <sha>`, and watch it with `gh run watch <run-id> --exit-status`. Stop if it fails or no run appears.
+4. **Tag.** Run `tool/release_tag.sh --dry-run`, then `tool/release_tag.sh -m "Pawisdom <version>"`, adding `-m "<notes>"` only with notes the user gave. A title alone gets notes generated from the merged pull requests. Never create or push a release tag any other way.
+5. **Watch the release.** Find the run with `gh run list --workflow release.yml --branch v<version> --limit 1` and watch it with `gh run watch <run-id> --exit-status`. On success, report `gh release view v<version> --json url,assets`. On failure, report the failed job and its summary and point to [Recover a failed release](../../../docs/release.md#recover-a-failed-release). Don't re-run jobs, delete drafts or tag again without the user.
+
+Never move, delete or reuse a tag, edit a published release or raise the personal high-water mark as part of a release. If the script or a check refuses, report its `FAIL` lines and stop.
