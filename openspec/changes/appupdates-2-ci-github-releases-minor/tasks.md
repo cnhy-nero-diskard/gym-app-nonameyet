@@ -3,7 +3,7 @@
 ## 1. Release eligibility
 
 - [x] 1.1 Implement tag, ancestry, runtime support and version checks. Test annotated tags, off-main commits, outdated builds, prereleases, reused codes, codes equal to or below the private high-water mark, a missing mark and unavailable history with fixtures.
-- [ ] 1.2 Document version allocation against the private high-water mark, tag protections and owner approval in docs/release.md. Walk through the first release against the bridge code and a repair bridge code.
+- [x] 1.2 Document version allocation against the private high-water mark, tag protections and owner approval in docs/release.md. Walk through the first release against the bridge code and a repair bridge code.
 
 ## 2. Isolated signing
 
@@ -15,3 +15,8 @@
 
 - [ ] 3.1 Stage notes and verified assets in a draft. Test incomplete transfers, digest mismatch, tag movement, duplicate publication and successful stable promotion against a fake API.
 - [ ] 3.2 Document protected environment setup and failed draft recovery. Dry-run the workflow without public publication and verify approval gates and final filenames.
+
+## Verification on 2026-12-16
+
+- **1.1** `flutter test test/release/check_test.dart`: 37 fixture tests pass. They cover lightweight and annotated tags, a moved tag, off-main commits, revisions before the runtime connection, eight prerelease and noncanonical tags, outdated versions, reused and lower codes, duplicate publication, codes equal to and below the mark on current main, a missing or unreadable mark, invalid build numbers, a shallow clone, a missing main or runtime revision, and an unreadable release history.
+- **1.2** Walked docs/release.md through the real history in a scratch clone with `tool/release.py check`. The mark is now 5: bridge 4 and the public test build 5 installed on 2026-12-16. With no published release, `0.2.0+5` was refused at the mark and `0.2.1+6` was eligible. A tag before the runtime connection was refused. After publishing code 6 and raising the mark to 7 for a repair bridge, `0.2.2+7` was refused and `0.2.3+8` was eligible.
