@@ -498,6 +498,14 @@ def expect_tag(github, tag, commit):
     return message
 
 
+def refresh_main():
+    """Refresh the authoritative main snapshot before final release eligibility."""
+    try:
+        git("fetch", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main")
+    except subprocess.CalledProcessError:
+        raise Ineligible("current origin/main can't be refreshed") from None
+
+
 def tag_notes(message):
     """An annotated tag's reviewed notes, or None when it has nothing beyond a title."""
     text = SIGNATURE.sub("", message or "").strip()
@@ -531,7 +539,9 @@ def upload(github, release, path, name, content_type):
         raise PublishError(f"the upload of {name} was interrupted: {error}") from None
 
 
-def stage_and_publish(github, tag, outputs, digest, folder, log):
+def stage_and_publish(
+    github, tag, outputs, digest, folder, log, main="origin/main", baseline=RUNTIME_BASELINE
+):
     """Stages a verified draft, then promotes it. Returns the published release."""
     commit, version, apk = outputs["commit"], outputs["version"], outputs["apk"]
     checksum = f"{apk}.sha256"
@@ -610,6 +620,15 @@ def stage_and_publish(github, tag, outputs, digest, folder, log):
             raise PublishError(f"the uploaded {asset_name} doesn't match what was verified")
     log("ok    the draft holds both assets, downloaded and matching")
 
+    refresh_main()
+    check(
+        tag,
+        load_releases(None),
+        expect_commit=commit,
+        main=main,
+        baseline=baseline,
+    )
+    log(f"ok    {tag} remains eligible against current main and published releases")
     expect_tag(github, tag, commit)
     published = github.json(
         "PATCH",
@@ -636,7 +655,16 @@ def command_publish(args):
             baseline=args.runtime_baseline,
         )
         print(f"ok    {args.tag} is still eligible: {outputs['apk']}")
-        release = stage_and_publish(github, args.tag, outputs, args.digest, args.assets, print)
+        release = stage_and_publish(
+            github,
+            args.tag,
+            outputs,
+            args.digest,
+            args.assets,
+            print,
+            main=args.main,
+            baseline=args.runtime_baseline,
+        )
     except (Ineligible, PublishError, ApiError) as problem:
         print(f"FAIL  {problem}")
         print(f"\n{args.tag} was not published. A draft stays unpublished; see docs/release.md.")

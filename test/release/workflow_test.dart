@@ -67,10 +67,56 @@ void main() {
           'tags': ['v[0-9]+.[0-9]+.[0-9]+'],
         },
       });
-      expect(flow['concurrency'], {
-        'group': 'release',
-        'cancel-in-progress': false,
+      expect(flow['concurrency'], {'group': 'release', 'queue': 'max'});
+    });
+
+    test('run steps use bash with pipefail and propagate command failures', () async {
+      expect(flow['defaults'], {
+        'run': {'shell': 'bash'},
       });
+      final steps = [
+        ...stepsOf(jobs['eligibility']).where(
+          (step) =>
+              step['name'] == 'Check release protections' ||
+              step['name'] == 'Check the tag',
+        ),
+        ...stepsOf(jobs['publish'])
+            .where((step) => step['name'] == 'Publish the release'),
+      ];
+      expect(steps, hasLength(3));
+
+      final temp = Directory.systemTemp.createTempSync('release_workflow');
+      addTearDown(() => temp.deleteSync(recursive: true));
+      for (final step in steps) {
+        final summary = File('${temp.path}/summary-${steps.indexOf(step)}');
+        final result = await Process.run(
+          '/bin/bash',
+          [
+            '--noprofile',
+            '--norc',
+            '-eo',
+            'pipefail',
+            '-c',
+            'python3() { printf "simulated failure\\n"; return 23; }\n${step['run']}',
+          ],
+          environment: {
+            ...Platform.environment,
+            'GITHUB_STEP_SUMMARY': summary.path,
+            'GITHUB_OUTPUT': '${temp.path}/output',
+            'GITHUB_SHA': 'a' * 40,
+            'TAG': 'v1.2.3',
+            'COMMIT': 'a' * 40,
+            'DIGEST': 'b' * 64,
+            'RUNNER_TEMP': temp.path,
+          },
+        );
+        expect(result.exitCode, isNot(0), reason: '${step['name']}');
+        expect(
+          summary.readAsStringSync(),
+          contains('simulated failure'),
+          reason: '${step['name']} writes its step summary',
+        );
+      }
     });
 
     test('jobs run in order: eligibility, signing, startup, publication', () {
@@ -99,7 +145,7 @@ void main() {
               id: (job as Map)['permissions'],
           },
           {
-            'eligibility': {'contents': 'read'},
+            'eligibility': {'contents': 'read', 'actions': 'read'},
             'sign': {'contents': 'read'},
             'smoke': {'contents': 'read'},
             'publish': {'contents': 'write'},

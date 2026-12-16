@@ -18,10 +18,14 @@ on:
 # Each job asks for the access it needs.
 permissions: {}
 
-# One release at a time: a later tag waits for the running release instead of cancelling it.
+defaults:
+  run:
+    shell: bash
+
+# Serialize releases while retaining GitHub's maximum pending queue.
 concurrency:
   group: release
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   eligibility:
@@ -30,6 +34,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      actions: read
     outputs:
       tag: ${{ steps.check.outputs.tag }}
       commit: ${{ steps.check.outputs.commit }}

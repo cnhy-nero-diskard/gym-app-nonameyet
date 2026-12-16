@@ -199,6 +199,21 @@ void main() {
       expect(github.releases.single.draft, isTrue);
       expect(github.latestId, isNull);
     });
+
+    test('a main high-water mark raised during staging blocks promotion', () async {
+      github.afterUpload = (name) {
+        if (name == apk) {
+          repo.commit('Reserve a repair build', version: '0.2.0+6', mark: '7');
+        }
+      };
+      expectNotPublished(
+        await publish(),
+        'version code 6 is at or below the personal high-water mark 7 on main',
+      );
+      expect(github.releases.single.draft, isTrue);
+      expect(github.latestId, isNull);
+      expect(github.writes, isNot(contains(startsWith('PATCH'))));
+    });
   });
 
   group('transfers to GitHub', () {

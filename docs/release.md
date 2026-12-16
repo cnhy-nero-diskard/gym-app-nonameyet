@@ -208,7 +208,7 @@ python3 -I tool/release.py check --tag v0.2.0
 ### Prepare a release
 
 1. **Pick the version code.** Read the mark on `main` (`android/personal-high-water-mark`) and the code of the latest published release (the number after `+` in its APK name). The new code must be above both. Leave a gap only if you know a repair build will need it.
-2. **Set it in a pull request.** Set `version:` in `pubspec.yaml` to `<version>+<code>`, for example `0.2.0+6`. Merge it like any other change, so the code is reviewed and on `main`.
+2. **Set it in a pull request.** Set `version:` in `pubspec.yaml` to `<version>+<code>`, for example `0.2.0+6`. Merge it like any other change, so the code is reviewed and on `main`. Coordinate manual repair builds and other version-code reservations with releases: wait for any in-flight release to finish before raising the mark or allocating a code.
 3. **Tag the merge commit on `main`.** Write the release notes in the tag's message. Users see them in the release and in the app:
 
    ```sh
@@ -263,7 +263,7 @@ Do this once, before the first release tag. These are live repository settings, 
    GITHUB_REPOSITORY=cnhy-nero-diskard/pawisdom python3 -I tool/release.py protections --tag v0.2.0
    ```
 
-   Every line must start with `ok`. The workflow runs the same check first. While anything is missing, it stops before approval, so no job gets the signing key. The check reads the settings with the workflow's read-only token, which works while the repository is public. If the repository becomes private and the token can't read them, the check fails closed.
+   Every line must start with `ok`. Eligibility has `contents: read` and `actions: read` for the environment and deployment-branch-policy APIs; it has no Actions write permission or signing secrets. The workflow runs the same check first and fails closed on any unreadable setting. A local probe does not prove the configured token can read the settings: on the first tag run, verify the Eligibility summary passes with the workflow token, and do not approve **Signed build** until it does. If the repository becomes private and the token can't read them, the check fails closed.
 
 ### The release workflow
 
@@ -271,12 +271,12 @@ Do this once, before the first release tag. These are live repository settings, 
 
 | Job | Access | What it does |
 |---|---|---|
-| Eligibility | Read | `tool/release.py protections`, then `tool/release.py check`. The job summary lists the tag, commit, version, code and APK name. |
+| Eligibility | Contents and Actions read | `tool/release.py protections`, then `tool/release.py check`. The Actions read permission lets it inspect the release environment and deployment tag policy. The job summary lists the tag, commit, version, code and APK name. |
 | Signed build | Read; the `release` environment | Waits for your approval. It is the only job with the signing secrets. `tool/sign_release.sh` restores the key under `$RUNNER_TEMP`, runs `tool/build_release.sh public`, removes the key on every exit and hands on only the APK and its `.sha256`, as a run artifact kept for one day, with the APK's SHA-256 as the job's digest. It uses no caches. |
 | Public start | Read | `tool/smoke_public_apk.sh` on a new emulator. |
-| Publication | Contents write; no secrets | `tool/release.py publish`. It checks the tag and versions again, then checks that the pair matches the digest. It stages notes and both files in a draft and downloads them to verify them. It checks the tag once more, then marks the release stable and latest. |
+| Publication | Contents write; no secrets | `tool/release.py publish`. It checks the tag and versions again, then checks that the pair matches the digest. It stages notes and both files in a draft and downloads them to verify them. Immediately before promotion, it refreshes `origin/main`, re-reads published releases, and reruns eligibility; a now-stale release stays a draft. It checks the tag once more, then marks the release stable and latest. |
 
-Releases run one at a time: a second tag waits until the running release finishes. GitHub keeps only one waiting run per group, so a third tag pushed meanwhile cancels the waiting one. Re-run it afterwards.
+Releases run one at a time. `queue: max` lets up to 100 pending runs wait instead of replacing the previous pending tag; additional runs beyond that limit are canceled and must be re-run. Queued runs recheck current main and published history before signing and again before promotion, so a lower or stale version cannot replace a newer release. GitHub's queue order is based on when runs start waiting, not tag dispatch time. The final eligibility read and GitHub's promotion are not atomic, so coordinate manual repair-code allocation and any out-of-band publication with releases; a change after that final read can still race promotion.
 
 ### Recover a failed release
 
