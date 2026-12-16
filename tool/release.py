@@ -1,20 +1,24 @@
 #!/usr/bin/env python3
 """Checks and publishes Pawisdom's stable GitHub releases. See docs/release.md.
 
-  check    A tag is eligible when it is a canonical vMAJOR.MINOR.PATCH tag whose commit is on
-           main and includes the runtime Firebase connection, and when the commit's
-           pubspec.yaml build number is above every published release's code and the
-           personal high-water mark on main. Its version must also be above every published
-           version. Anything that can't be verified, such as a shallow clone, a missing mark
-           or an unreadable release history, makes the tag ineligible.
-  publish  Repeats the check, verifies the signed pair against the signing job's digest, and
-           stages notes and both assets in a draft. It downloads the draft's assets to verify
-           them, checks the tag again, and only then marks the release stable and latest. A
-           failure leaves the draft unpublished; a later run resumes a draft this workflow
-           created. Published releases are never changed.
+  protections  The release environment must require a reviewer and deploy only from
+               release tags, and active tag rulesets must restrict creating, updating and
+               deleting the tag. Anything unreadable counts as missing.
+  check        A tag is eligible when it is a canonical vMAJOR.MINOR.PATCH tag whose commit
+               is on main and includes the runtime Firebase connection, and when the
+               commit's pubspec.yaml build number is above every published release's code
+               and the personal high-water mark on main. Its version must also be above
+               every published version. Anything that can't be verified, such as a shallow
+               clone, a missing mark or an unreadable release history, makes it ineligible.
+  publish      Repeats the check, verifies the signed pair against the signing job's digest
+               and stages notes and both assets in a draft. It downloads the draft's assets
+               to verify them, checks the tag again, and only then marks the release stable
+               and latest. A failure leaves the draft unpublished; a later run resumes a
+               draft this workflow created. Published releases are never changed.
 
 Run it from the repository root with full history, as the release workflow does:
 
+  python3 -I tool/release.py protections --tag v0.2.0
   python3 -I tool/release.py check --tag v0.2.0 [--expect-commit <sha>] [--output <file>]
   python3 -I tool/release.py publish --tag v0.2.0 --commit <sha> --digest <sha256> --assets <dir>
 
@@ -23,6 +27,7 @@ check can read published releases from a JSON file of release objects given with
 """
 
 import argparse
+import fnmatch
 import hashlib
 import json
 import os
@@ -48,7 +53,9 @@ class Ineligible(Exception):
 
 
 class ApiError(Exception):
-    pass
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
 
 
 def apk_name(version, code):
@@ -252,8 +259,12 @@ class GitHub:
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 return response.status, response.headers, response.read()
         except urllib.error.HTTPError as error:
-            detail = error.read()[:300].decode(errors="replace")
-            raise ApiError(f"{method} {url} returned {error.code}: {detail}") from None
+            detail = error.read()[:1000].decode(errors="replace")
+            try:
+                detail = json.loads(detail).get("message") or detail
+            except (ValueError, AttributeError):
+                pass
+            raise ApiError(f"{method} {url} returned {error.code}: {detail}", error.code) from None
         except (urllib.error.URLError, OSError) as error:
             raise ApiError(f"{method} {url} failed: {error}") from None
 
@@ -316,6 +327,106 @@ def command_check(args):
     print(f"ok    {outputs['tag']} is on {args.main} at {outputs['commit']}")
     print(f"ok    version {outputs['version']}, code {outputs['code']}")
     print(f"\n{outputs['tag']} is eligible: {outputs['apk']}")
+    return 0
+
+
+ENVIRONMENT = "release"
+TAG_RULES = ("creation", "update", "deletion")
+
+
+def ref_matches(pattern, ref):
+    """Whether a ruleset's ref pattern covers ref, as GitHub's fnmatch patterns do."""
+    return pattern == "~ALL" or fnmatch.fnmatchcase(ref, pattern)
+
+
+def protections(github, tag):
+    """Problems that leave a release unprotected; empty when publication may proceed.
+
+    The release environment must require a reviewer and deploy only from tags matching
+    this one, and active tag rulesets must restrict creating, updating and deleting it.
+    """
+    problems = []
+    try:
+        environment = github.json("GET", f"/environments/{ENVIRONMENT}")
+    except ApiError as error:
+        environment = None
+        problems.append(
+            f"the {ENVIRONMENT} environment doesn't exist"
+            if error.status == 404
+            else f"the {ENVIRONMENT} environment can't be read: {error}"
+        )
+    if environment is not None:
+        problems.extend(environment_problems(github, environment, tag))
+    problems.extend(ruleset_problems(github, tag))
+    return problems
+
+
+def environment_problems(github, environment, tag):
+    problems = []
+    reviewers = [
+        rule
+        for rule in environment.get("protection_rules") or []
+        if rule.get("type") == "required_reviewers" and rule.get("reviewers")
+    ]
+    if not reviewers:
+        problems.append(f"the {ENVIRONMENT} environment requires no reviewer")
+    policy = environment.get("deployment_branch_policy") or {}
+    if not policy.get("custom_branch_policies"):
+        problems.append(f"the {ENVIRONMENT} environment isn't limited to selected tags")
+    else:
+        try:
+            listed = github.json(
+                "GET", f"/environments/{ENVIRONMENT}/deployment-branch-policies?per_page=100"
+            )
+        except ApiError as error:
+            return problems + [f"the {ENVIRONMENT} environment's tag rules can't be read: {error}"]
+        rules = listed.get("branch_policies") or []
+        branches = sorted(rule.get("name", "?") for rule in rules if rule.get("type") != "tag")
+        if branches:
+            problems.append(
+                f"the {ENVIRONMENT} environment also deploys from branches: {', '.join(branches)}"
+            )
+        if not any(
+            rule.get("type") == "tag" and fnmatch.fnmatchcase(tag, rule.get("name", ""))
+            for rule in rules
+        ):
+            problems.append(f"the {ENVIRONMENT} environment doesn't allow the tag {tag}")
+    return problems
+
+
+def ruleset_problems(github, tag):
+    ref = f"refs/tags/{tag}"
+    covered = set()
+    try:
+        for summary in github.paginate("/rulesets?includes_parents=true"):
+            if summary.get("target") != "tag" or summary.get("enforcement") != "active":
+                continue
+            ruleset = github.json("GET", f"/rulesets/{summary['id']}")
+            names = (ruleset.get("conditions") or {}).get("ref_name") or {}
+            if any(ref_matches(p, ref) for p in names.get("include") or []) and not any(
+                ref_matches(p, ref) for p in names.get("exclude") or []
+            ):
+                covered.update(rule.get("type") for rule in ruleset.get("rules") or [])
+    except ApiError as error:
+        return [f"the tag rulesets can't be read: {error}"]
+    missing = [rule for rule in TAG_RULES if rule not in covered]
+    if missing:
+        return [f"no active tag ruleset restricts {' or '.join(missing)} for {tag}"]
+    return []
+
+
+def command_protections(args):
+    try:
+        problems = protections(GitHub(), args.tag)
+    except ApiError as error:
+        problems = [str(error)]
+    if problems:
+        for problem in problems:
+            print(f"FAIL  {problem}")
+        print("\nRelease protections are missing, so nothing is signed or published.")
+        return 1
+    print(f"ok    the {ENVIRONMENT} environment requires a reviewer and allows only release tags")
+    print(f"ok    active tag rulesets restrict creating, updating and deleting {args.tag}")
     return 0
 
 
@@ -546,6 +657,12 @@ def main(argv):
     check_parser.add_argument("--runtime-baseline", default=RUNTIME_BASELINE, help=argparse.SUPPRESS)
     check_parser.add_argument("--output", help="append key=value outputs here, e.g. $GITHUB_OUTPUT")
     check_parser.set_defaults(run=command_check)
+
+    protections_parser = commands.add_parser(
+        "protections", help="verify the release environment and tag rulesets"
+    )
+    protections_parser.add_argument("--tag", required=True)
+    protections_parser.set_defaults(run=command_protections)
 
     publish_parser = commands.add_parser("publish", help="stage, verify and publish a release")
     publish_parser.add_argument("--tag", required=True)

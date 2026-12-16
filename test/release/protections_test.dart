@@ -1,0 +1,203 @@
+@TestOn('mac-os || linux')
+library;
+
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'fake_github.dart';
+import 'fixtures.dart';
+
+void main() {
+  late FakeGitHub github;
+
+  setUp(() async {
+    github = FakeGitHub();
+    await github.start();
+    github.protect();
+  });
+  tearDown(() => github.close());
+
+  Future<ProcessResult> protections({
+    String tag = 'v0.2.0',
+    Map<String, String>? environment,
+  }) => Process.run('python3', [
+    '-I',
+    releaseScript,
+    'protections',
+    '--tag',
+    tag,
+  ], environment: environment ?? github.environment);
+
+  void expectUnprotected(ProcessResult result, String problem) {
+    expect(result.exitCode, 1, reason: '${result.stdout}${result.stderr}');
+    expect(result.stdout, contains('FAIL  $problem'));
+    expect(result.stdout, contains('nothing is signed or published'));
+  }
+
+  Map<String, Object?> release() => github.environments['release']!;
+
+  test('passes with the documented environment and tag rulesets', () async {
+    final result = await protections();
+    expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
+    expect(result.stdout, contains('requires a reviewer'));
+    expect(
+      result.stdout,
+      contains('restrict creating, updating and deleting v0.2.0'),
+    );
+    expect(github.writes, isEmpty, reason: 'the check only reads');
+  });
+
+  test('an API that refuses the request fails closed', () async {
+    // The fake requires the token, like a private repository would.
+    final result = await protections(
+      environment: {...github.environment, 'GITHUB_TOKEN': ''},
+    );
+    expect(result.exitCode, 1);
+    expect(result.stdout, contains("the release environment can't be read"));
+  });
+
+  group('approval gate', () {
+    test('a missing environment and rulesets show at once', () async {
+      github.environments.clear();
+      github.rulesets.clear();
+      final result = await protections();
+      expectUnprotected(result, "the release environment doesn't exist");
+      expect(
+        result.stdout,
+        contains(
+          'FAIL  no active tag ruleset restricts creation or update or '
+          'deletion for v0.2.0',
+        ),
+      );
+    });
+
+    test('no required reviewer', () async {
+      release()['protection_rules'] = [
+        {'type': 'wait_timer', 'wait_timer': 5},
+      ];
+      expectUnprotected(
+        await protections(),
+        'the release environment requires no reviewer',
+      );
+    });
+
+    test('a reviewer rule without reviewers', () async {
+      release()['protection_rules'] = [
+        {'type': 'required_reviewers', 'reviewers': <Object>[]},
+      ];
+      expectUnprotected(
+        await protections(),
+        'the release environment requires no reviewer',
+      );
+    });
+
+    test('deployments from every branch', () async {
+      release()['deployment_branch_policy'] = null;
+      expectUnprotected(
+        await protections(),
+        "the release environment isn't limited to selected tags",
+      );
+    });
+
+    test('deployments from protected branches', () async {
+      release()['deployment_branch_policy'] = {
+        'protected_branches': true,
+        'custom_branch_policies': false,
+      };
+      expectUnprotected(
+        await protections(),
+        "the release environment isn't limited to selected tags",
+      );
+    });
+
+    test('a branch among the deployment rules', () async {
+      github.deploymentPolicies['release']!.add({
+        'id': 2,
+        'name': 'main',
+        'type': 'branch',
+      });
+      expectUnprotected(
+        await protections(),
+        'the release environment also deploys from branches: main',
+      );
+    });
+
+    test('no deployment rule for the tag', () async {
+      github.deploymentPolicies['release'] = [
+        {'id': 1, 'name': 'release-*', 'type': 'tag'},
+      ];
+      expectUnprotected(
+        await protections(),
+        "the release environment doesn't allow the tag v0.2.0",
+      );
+    });
+  });
+
+  group('tag protection', () {
+    for (final rule in ['creation', 'update', 'deletion']) {
+      test('nothing restricts $rule', () async {
+        for (final ruleset in github.rulesets) {
+          (ruleset['rules'] as List).removeWhere(
+            (entry) => (entry as Map)['type'] == rule,
+          );
+        }
+        expectUnprotected(
+          await protections(),
+          'no active tag ruleset restricts $rule for v0.2.0',
+        );
+      });
+    }
+
+    for (final enforcement in ['disabled', 'evaluate']) {
+      test('a $enforcement ruleset does not count', () async {
+        github.rulesets[1] = FakeGitHub.tagRuleset(
+          2,
+          'Release tags: immutable',
+          ['update', 'deletion'],
+          enforcement: enforcement,
+        );
+        expectUnprotected(
+          await protections(),
+          'no active tag ruleset restricts update or deletion for v0.2.0',
+        );
+      });
+    }
+
+    test('a ruleset that excludes the tag does not count', () async {
+      github.rulesets[1] = FakeGitHub.tagRuleset(
+        2,
+        'Release tags: immutable',
+        ['update', 'deletion'],
+        exclude: ['refs/tags/v0.*'],
+      );
+      expectUnprotected(
+        await protections(),
+        'no active tag ruleset restricts update or deletion for v0.2.0',
+      );
+    });
+
+    test('a ruleset for every ref counts', () async {
+      github.rulesets[1] = FakeGitHub.tagRuleset(
+        2,
+        'All tags',
+        ['update', 'deletion'],
+        include: ['~ALL'],
+      );
+      final result = await protections();
+      expect(result.exitCode, 0, reason: '${result.stdout}');
+    });
+  });
+
+  test('an unreachable API fails closed', () async {
+    final result = await protections(
+      environment: {
+        ...github.environment,
+        'GITHUB_API_URL': 'http://127.0.0.1:9',
+      },
+    );
+    expect(result.exitCode, 1);
+    expect(result.stdout, contains("the release environment can't be read"));
+    expect(result.stdout, contains("the tag rulesets can't be read"));
+  });
+}

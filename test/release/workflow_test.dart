@@ -141,6 +141,16 @@ void main() {
       );
     });
 
+    test('eligibility checks release protections before the tag', () {
+      final names = [
+        for (final step in stepsOf(jobs['eligibility'])) step['name'],
+      ];
+      expect(
+        names.indexOf('Check release protections'),
+        allOf(isNonNegative, lessThan(names.indexOf('Check the tag'))),
+      );
+    });
+
     test('pins every action to a commit and keeps no credentials', () {
       for (final MapEntry(key: id, value: job) in jobs.entries) {
         for (final step in stepsOf(job)) {

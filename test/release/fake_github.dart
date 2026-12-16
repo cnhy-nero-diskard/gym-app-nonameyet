@@ -70,6 +70,90 @@ class FakeGitHub {
   /// Runs after each completed upload, for example to move a tag.
   void Function(String name)? afterUpload;
 
+  /// Environments by name, as GET /environments/{name} returns them.
+  final environments = <String, Map<String, Object?>>{};
+
+  /// Each environment's deployment branch and tag rules.
+  final deploymentPolicies = <String, List<Map<String, Object?>>>{};
+
+  /// Rulesets as GET /rulesets/{id} returns them.
+  final rulesets = <Map<String, Object?>>[];
+
+  /// The protections docs/release.md describes: an owner-approved release
+  /// environment for release tags, and two active tag rulesets.
+  void protect() {
+    environments['release'] = {
+      'name': 'release',
+      'protection_rules': [
+        {
+          'type': 'required_reviewers',
+          'prevent_self_review': false,
+          'reviewers': [
+            {
+              'type': 'User',
+              'reviewer': {'login': 'owner'},
+            },
+          ],
+        },
+        {'type': 'branch_policy'},
+      ],
+      'deployment_branch_policy': {
+        'protected_branches': false,
+        'custom_branch_policies': true,
+      },
+    };
+    deploymentPolicies['release'] = [
+      {'id': 1, 'name': 'v*.*.*', 'type': 'tag'},
+    ];
+    rulesets
+      ..clear()
+      ..addAll([
+        tagRuleset(1, 'Release tags: owner only', ['creation']),
+        tagRuleset(2, 'Release tags: immutable', [
+          'update',
+          'deletion',
+          'non_fast_forward',
+        ]),
+        {
+          'id': 3,
+          'name': 'main',
+          'target': 'branch',
+          'enforcement': 'active',
+          'conditions': {
+            'ref_name': {
+              'include': ['refs/heads/main'],
+              'exclude': <String>[],
+            },
+          },
+          'rules': [
+            {'type': 'deletion'},
+            {'type': 'update'},
+            {'type': 'creation'},
+          ],
+        },
+      ]);
+  }
+
+  static Map<String, Object?> tagRuleset(
+    int id,
+    String name,
+    List<String> rules, {
+    String enforcement = 'active',
+    List<String> include = const ['refs/tags/v*'],
+    List<String> exclude = const [],
+  }) => {
+    'id': id,
+    'name': name,
+    'target': 'tag',
+    'enforcement': enforcement,
+    'conditions': {
+      'ref_name': {'include': include, 'exclude': exclude},
+    },
+    'rules': [
+      for (final rule in rules) {'type': rule},
+    ],
+  };
+
   Uri get base => Uri.parse('http://127.0.0.1:${_server.port}');
 
   Map<String, String> get environment => {
@@ -293,6 +377,38 @@ class FakeGitHub {
         }
         response.headers.set('Location', '$base/download/$id');
         return send(302);
+      case 'GET' when match(r'/environments/([^/]+)') != null:
+        final environment = environments[match(r'/environments/([^/]+)')![1]];
+        return environment == null
+            ? send(404, {'message': 'Not Found'})
+            : send(200, environment);
+      case 'GET'
+          when match(r'/environments/([^/]+)/deployment-branch-policies') !=
+              null:
+        final name = match(
+          r'/environments/([^/]+)/deployment-branch-policies',
+        )![1];
+        final policies = deploymentPolicies[name];
+        return policies == null
+            ? send(404, {'message': 'Not Found'})
+            : send(200, {
+                'total_count': policies.length,
+                'branch_policies': policies,
+              });
+      case 'GET' when route == '/rulesets':
+        return send(200, [
+          for (final ruleset in rulesets)
+            {
+              for (final key in ['id', 'name', 'target', 'enforcement'])
+                key: ruleset[key],
+            },
+        ]);
+      case 'GET' when match(r'/rulesets/(\d+)') != null:
+        final id = int.parse(match(r'/rulesets/(\d+)')![1]!);
+        final ruleset = rulesets.where((r) => r['id'] == id).firstOrNull;
+        return ruleset == null
+            ? send(404, {'message': 'Not Found'})
+            : send(200, ruleset);
       case 'GET' when route.startsWith('/git/ref/tags/'):
         final name = Uri.decodeComponent(
           route.substring('/git/ref/tags/'.length),

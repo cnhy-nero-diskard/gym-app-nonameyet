@@ -1,6 +1,7 @@
 # Publishes a stable release from an eligible vMAJOR.MINOR.PATCH tag. See docs/release.md.
 #
-#   Eligibility  read-only: tag, main ancestry, runtime connection, versions and codes
+#   Eligibility  read-only: release protections, then tag, main ancestry, runtime connection,
+#                versions and codes
 #   Signed build the release environment: waits for the owner's approval, then the only job
 #                with signing secrets; builds and checks the public APK
 #   Public start read-only: the signed APK reaches setup on a fresh emulator
@@ -40,6 +41,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # Before anything else: without the approval gate and tag protection, a tag alone
+      # could get the release signed.
+      - name: Check release protections
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: python3 -I tool/release.py protections --tag "$TAG" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Check the tag
         id: check
         env:

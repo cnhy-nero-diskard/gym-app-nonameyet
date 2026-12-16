@@ -239,6 +239,69 @@ A tag only starts the workflow. The signing job waits for the owner's approval i
 3. Review what changed since the last release in the files the signing job runs: `git diff <last tag> v0.2.0 -- .github/workflows tool android pubspec.yaml`. A change you don't recognise there is a reason to reject.
 4. Approve. To stop instead, reject the deployment or cancel the run: no job gets the signing key, and nothing is published.
 
+### Set up the release environment
+
+Do this once, before the first release tag. These are live repository settings, so do them yourself.
+
+1. **Create the environment.** Settings → Environments → **New environment**, named `release`.
+2. **Require your approval.** Tick **Required reviewers** and add yourself. Leave **Prevent self-review** off, because you are the only reviewer. Clear **Allow administrators to bypass configured protection rules**, so every run waits for an explicit approval.
+3. **Limit it to release tags.** Under **Deployment branches and tags**, choose **Selected branches and tags**, then **Add deployment branch or tag rule** with ref type **Tag** and the pattern `v*.*.*`. Add no branch rule.
+4. **Add the signing secrets to the environment.** Never add them to the repository or an organization: only the signing job, which waits for your approval, can then read them. `gh secret set` reads each value from a pipe or a prompt, so it stays out of your shell history:
+
+   ```sh
+   base64 < ~/.config/pawisdom/release/pawisdom-release.jks | tr -d '\n' \
+     | gh secret set PAWISDOM_KEYSTORE_BASE64 --env release
+   gh secret set PAWISDOM_STORE_PASSWORD --env release   # paste the keystore password
+   gh secret set PAWISDOM_KEY_PASSWORD --env release     # the same password: PKCS12 keeps one
+   printf pawisdom | gh secret set PAWISDOM_KEY_ALIAS --env release
+   ```
+
+5. **Protect release tags** as described in [Tag protection](#tag-protection).
+6. **Check the settings** from a clone:
+
+   ```sh
+   GITHUB_REPOSITORY=cnhy-nero-diskard/pawisdom python3 -I tool/release.py protections --tag v0.2.0
+   ```
+
+   Every line must start with `ok`. The workflow runs the same check first. While anything is missing, it stops before approval, so no job gets the signing key. The check reads the settings with the workflow's read-only token, which works while the repository is public. If the repository becomes private and the token can't read them, the check fails closed.
+
+### The release workflow
+
+`.github/workflows/release.yml` runs on every pushed tag that looks like `v1.2.3`. Its jobs run in order, each with only the access it needs. None of them gets Firebase configuration, a Jev key or an App Check debug token.
+
+| Job | Access | What it does |
+|---|---|---|
+| Eligibility | Read | `tool/release.py protections`, then `tool/release.py check`. The job summary lists the tag, commit, version, code and APK name. |
+| Signed build | Read; the `release` environment | Waits for your approval. It is the only job with the signing secrets. `tool/sign_release.sh` restores the key under `$RUNNER_TEMP`, runs `tool/build_release.sh public`, removes the key on every exit and hands on only the APK and its `.sha256`, as a run artifact kept for one day, with the APK's SHA-256 as the job's digest. It uses no caches. |
+| Public start | Read | `tool/smoke_public_apk.sh` on a new emulator. |
+| Publication | Contents write; no secrets | `tool/release.py publish`. It checks the tag and versions again, then checks that the pair matches the digest. It stages notes and both files in a draft and downloads them to verify them. It checks the tag once more, then marks the release stable and latest. |
+
+Releases run one at a time: a second tag waits until the running release finishes. GitHub keeps only one waiting run per group, so a third tag pushed meanwhile cancels the waiting one. Re-run it afterwards.
+
+### Recover a failed release
+
+A failed run never leaves a partial release public. Anything already staged stays in a draft, which only collaborators can see, and the previous stable release stays the latest.
+
+- **Eligibility failed.** Nothing was signed. If a protection is missing, fix the setting and use **Re-run all jobs**. If the tag itself is ineligible, it can't be moved: fix `main` and release the next patch version.
+- **Signed build or Public start failed.** Nothing was uploaded. For a passing problem, such as an emulator that didn't boot, use **Re-run failed jobs**; the signing job waits for your approval again. Otherwise fix the cause on `main` and release the next patch version.
+- **Publication failed.** The job's summary says why. After a passing problem, such as an interrupted upload or an API error, use **Re-run failed jobs** within a day, while the run's artifact still exists. Publication then resumes the draft the workflow created: it removes the draft's leftover files, uploads the verified pair again, verifies it and publishes it. If the artifact has expired, use **Re-run all jobs**, which needs your approval and builds the same commit and code again.
+- **Publication refuses the draft.** It leaves a draft alone when someone else created it, when it holds files other than the pair, or when the tag has several drafts. Open the draft under Releases, and if you want to keep anything, compare its APK's `shasum -a 256` with the run's digest. Then delete the drafts for the tag and re-run Publication.
+- **The tag moved, or a digest doesn't match.** Treat it as tampering and don't re-run. Delete the draft, check the tag rulesets and the environment, and find out what happened before you release the next patch version.
+
+To halt distribution, disable the workflow under Actions → Release → **Disable workflow**. Published releases are never edited or replaced: ship a correction as a higher version with a higher code.
+
+### Dry run
+
+Before the first release, and after changing the workflow or the release scripts:
+
+1. Run `flutter test test/release`. It uses fixture repositories and a fake GitHub API, and nothing reaches GitHub.
+2. Build a real pair with a throwaway key. Create the key with `keytool` in a temporary folder and export it in the four `PAWISDOM_*` secret variables, its fingerprint in `PAWISDOM_RELEASE_CERT`, and a temporary `RUNNER_TEMP`. Then run `tool/sign_release.sh 0.2.0 6 <tmp>/assets`.
+3. Run `tool/smoke_public_apk.sh <tmp>/assets/pawisdom-0.2.0+6-public.apk` on an emulator.
+4. Publish that pair to the fake API: `PAWISDOM_DRY_RUN_ASSETS=<tmp>/assets flutter test test/release/dry_run_test.dart`.
+5. Run the protections check from [Set up the release environment](#set-up-the-release-environment).
+
+The first real tag then shows the approval gate: the run waits at **Signed build** until you approve it.
+
 ### Walk-through: the first release
 
 The state before the first release:
