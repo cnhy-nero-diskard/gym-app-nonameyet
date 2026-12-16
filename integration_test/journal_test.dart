@@ -1,6 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:pawisdom/account.dart';
+import 'package:pawisdom/connection/services.dart';
 import 'package:pawisdom/import_notes.dart';
 import 'package:pawisdom/journal_store.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,7 +12,7 @@ void main() {
   testWidgets(
     'reviews dated and undated source and retries the same approved batch',
     (tester) async {
-      await connectFirebase();
+      await connectEmulators();
       await FirebaseAuth.instance.signInAnonymously();
       final store = JournalStore(FirebaseAuth.instance.currentUser!.uid);
       Future<void> open() async {

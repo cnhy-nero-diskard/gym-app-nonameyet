@@ -1,0 +1,5 @@
+# The highest Android version code ever issued to a personal, transition (bridge) or repair
+# build of Pawisdom, including manual builds. tool/build_release.sh personal refuses a code at
+# or below it, and every public release must exceed it. Raise it here on main before
+# installing a build with a higher code. See "Version codes" in docs/release.md.
+3

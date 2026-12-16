@@ -1,5 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:pawisdom/account.dart';
+import 'package:pawisdom/connection/services.dart';
 import 'package:pawisdom/journal_store.dart';
 import 'package:pawisdom/weights.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,7 +11,7 @@ void main() {
   testWidgets('overlapping CSV previews save only new valid readings', (
     t,
   ) async {
-    await connectFirebase();
+    await connectEmulators();
     final user = (await FirebaseAuth.instance.signInAnonymously()).user!;
     final store = JournalStore(user.uid);
     Future<void> import(String data, int expected) async {

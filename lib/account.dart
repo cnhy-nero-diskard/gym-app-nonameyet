@@ -1,61 +1,8 @@
-import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_core/firebase_core.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
-Future<void> connectFirebase() async {
-  const local = bool.fromEnvironment('USE_FIREBASE_EMULATORS');
-  if (local) {
-    await Firebase.initializeApp(
-      options: const FirebaseOptions(
-        apiKey: 'demo-fitness-journal',
-        appId: '1:123456789:android:abcdef',
-        messagingSenderId: '123456789',
-        projectId: 'demo-fitness-journal',
-      ),
-    );
-    const host = String.fromEnvironment(
-      'EMULATOR_HOST',
-      defaultValue: '10.0.2.2',
-    );
-    await FirebaseAuth.instance.useAuthEmulator(
-      host,
-      9099,
-      automaticHostMapping: false,
-    );
-    FirebaseFirestore.instance.useFirestoreEmulator(
-      host,
-      8080,
-      automaticHostMapping: false,
-    );
-  } else {
-    const project = String.fromEnvironment('FIREBASE_PROJECT_ID');
-    if (project.isEmpty) {
-      await Firebase.initializeApp();
-    } else {
-      await Firebase.initializeApp(
-        options: const FirebaseOptions(
-          projectId: project,
-          appId: String.fromEnvironment('FIREBASE_APP_ID'),
-          apiKey: String.fromEnvironment('FIREBASE_API_KEY'),
-          messagingSenderId: String.fromEnvironment('FIREBASE_SENDER_ID'),
-        ),
-      );
-    }
-    // Firebase AI Logic requires App Check. Release builds attest with Play
-    // Integrity; other builds use a debug token registered in the console.
-    const debugToken = String.fromEnvironment('APP_CHECK_DEBUG_TOKEN');
-    await FirebaseAppCheck.instance.activate(
-      providerAndroid: kReleaseMode
-          ? const AndroidPlayIntegrityProvider()
-          : const AndroidDebugProvider(
-              debugToken: debugToken == '' ? null : debugToken,
-            ),
-    );
-  }
-}
+import 'connection/services.dart';
+import 'connection/session.dart';
 
 class SignIn extends StatefulWidget {
   const SignIn({super.key});
@@ -87,12 +34,12 @@ class _SignInState extends State<SignIn> {
     try {
       final address = email.text.trim();
       if (creating) {
-        await FirebaseAuth.instance.createUserWithEmailAndPassword(
+        await services.auth.createUserWithEmailAndPassword(
           email: address,
           password: password.text,
         );
       } else {
-        await FirebaseAuth.instance.signInWithEmailAndPassword(
+        await services.auth.signInWithEmailAndPassword(
           email: address,
           password: password.text,
         );
@@ -140,6 +87,19 @@ class _SignInState extends State<SignIn> {
               creating ? 'Use existing account' : 'Create an account',
             ),
           ),
+          if (ConnectionScope.maybeOf(context) case final session?) ...[
+            const SizedBox(height: 24),
+            Text(
+              'Firebase project: ${session.projectId}. Your Pawisdom '
+              'account belongs to this project.',
+            ),
+            TextButton(
+              onPressed: submitting
+                  ? null
+                  : () => confirmDisconnect(context, session),
+              child: const Text('Use a different project'),
+            ),
+          ],
         ],
       ),
     );

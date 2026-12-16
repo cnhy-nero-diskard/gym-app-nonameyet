@@ -55,7 +55,7 @@ class ConnectedHealth(private val activity: MainActivity) : MethodChannel.Method
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
-        val owner = call.argument<String>("owner") ?: return result.error("owner", "Account required", null)
+        val owner = Connection.owner(call) ?: return result.error("owner", "Project and account required", null)
         scope.launch {
             try {
                 val enabled = prefs.getBoolean("enabled/$owner", false)

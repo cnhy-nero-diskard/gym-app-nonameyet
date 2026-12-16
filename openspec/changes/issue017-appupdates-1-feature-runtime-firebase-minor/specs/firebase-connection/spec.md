@@ -18,7 +18,7 @@ An unconfigured public installation SHALL offer Google discovery with firebase.r
 - **THEN** setup explains the outcome, offers retry and file import and leaves saved settings unchanged
 
 ### Requirement: Validated device configuration
-Both paths SHALL require a matching Android client with consistent project ID, app ID, sender number and API key. Pawisdom SHALL reuse confirmed settings across restarts and upgrades without repeating Google authorization. A public installation SHALL NOT infer which project legacy personal-build data belongs to. A migration SHALL be complete only after legacy local state is scoped to its project and its pending writes have synced.
+Both paths SHALL require a matching Android client with consistent project ID, app ID, sender number and API key. Pawisdom SHALL reuse confirmed settings across restarts and upgrades without repeating Google authorization. A public installation SHALL NOT infer which project legacy personal-build data belongs to. A migration SHALL be complete only after legacy local state is scoped to its project and the active account's pending writes have synced.
 
 #### Scenario: Import without Google access
 - **WHEN** a user confirms a valid matching client from a multi-client file
@@ -60,3 +60,11 @@ Disconnect SHALL stop every writer before checking pending writes, then sign out
 #### Scenario: Process death during migration or disconnect
 - **WHEN** the app stops at any point while migrating or cleaning up after disconnect
 - **THEN** the next launch resumes that step with its original configuration before showing any journal, and never connects another project midway
+
+### Requirement: Non-destructive migrated-cache recovery
+When migration cannot determine whether signed-out accounts left queued writes, disconnect SHALL preserve Firestore persistence rather than block switching or delete those writes. The uncertainty SHALL remain durable across disconnect and reconnection; project-specific Firestore persistence SHALL remain isolated by Firebase project.
+
+#### Scenario: Migrated cache has unverified signed-out queues
+- **WHEN** the signed-in account's pending writes have synced but a migrated installation cannot verify writes queued by accounts already signed out
+- **THEN** Pawisdom allows disconnect and switching projects without clearing Firestore persistence, preserves the uncertainty across restart, and keeps the cache isolated to its Firebase project
+- **AND** signing in to an original account while online can recover that account's queued changes before another safe disconnect

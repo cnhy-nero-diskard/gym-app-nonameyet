@@ -1,8 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:pawisdom/account.dart';
+import 'package:pawisdom/connection/services.dart';
 import 'package:pawisdom/ai_settings.dart';
 import 'package:pawisdom/jev.dart';
+import 'package:pawisdom/journal_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,7 +13,7 @@ void main() {
   testWidgets('saves, masks, rejects and removes an account Jev key', (
     t,
   ) async {
-    await connectFirebase();
+    await connectEmulators();
     final owner = (await FirebaseAuth.instance.signInAnonymously()).user!;
     var check = KeyCheck.accepted;
     final checked = <String>[];
@@ -22,7 +23,7 @@ void main() {
         MaterialApp(
           home: AiSettings(
             key: UniqueKey(),
-            uid: uid,
+            store: JournalStore(uid),
             checkKey: (key) async {
               checked.add(key);
               return check;

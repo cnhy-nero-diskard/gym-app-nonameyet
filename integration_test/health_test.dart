@@ -1,5 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:pawisdom/account.dart';
+import 'package:pawisdom/connection/services.dart';
 import 'package:pawisdom/health.dart';
 import 'package:pawisdom/journal_store.dart';
 import 'package:pawisdom/live_note.dart';
@@ -12,7 +12,7 @@ void main() {
   testWidgets(
     'imports permitted device records and preserves manual logging without access',
     (t) async {
-      await connectFirebase();
+      await connectEmulators();
       final user = (await FirebaseAuth.instance.signInAnonymously()).user!;
       final store = JournalStore(user.uid);
       final connection = ConnectedWorkouts(store);

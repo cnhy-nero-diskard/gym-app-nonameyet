@@ -37,6 +37,27 @@ class RestReceiver : BroadcastReceiver() {
 }
 
 class RestTimer(private val activity: MainActivity) : MethodChannel.MethodCallHandler {
+    companion object {
+        fun alarm(context: Context, owner: String, deadline: Long): PendingIntent {
+            val intent = Intent(context, RestReceiver::class.java)
+                .setData(Uri.Builder().scheme("fitness-rest").authority("timer").appendPath(owner).build())
+                .putExtra("owner", owner).putExtra("deadline", deadline)
+            return PendingIntent.getBroadcast(context, 0, intent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        }
+
+        /** Cancels the rest alarms of every account in [project]. */
+        fun cancelProject(context: Context, project: String) {
+            val prefs = context.getSharedPreferences("rest", Context.MODE_PRIVATE)
+            val alarms = context.getSystemService(AlarmManager::class.java)
+            val owners = prefs.all.keys.filter { it.startsWith("deadline/$project/") }
+                .map { it.removePrefix("deadline/") }
+            if (owners.isEmpty()) return
+            owners.forEach { alarms.cancel(alarm(context, it, 0)) }
+            context.getSystemService(NotificationManager::class.java).cancel(notificationId)
+        }
+    }
+
     private val prefs = activity.getSharedPreferences("rest", Context.MODE_PRIVATE)
     private val alarms = activity.getSystemService(AlarmManager::class.java)
     private val notifications = activity.getSystemService(NotificationManager::class.java)
@@ -49,7 +70,7 @@ class RestTimer(private val activity: MainActivity) : MethodChannel.MethodCallHa
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
-        val owner = call.argument<String>("owner") ?: return result.error("owner", "Account required", null)
+        val owner = Connection.owner(call) ?: return result.error("owner", "Project and account required", null)
         val session = call.argument<String>("session") ?: ""
         val exact = Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()
         try {
@@ -71,11 +92,7 @@ class RestTimer(private val activity: MainActivity) : MethodChannel.MethodCallHa
                     (call.argument<Int>("seconds") ?: 90).coerceIn(1, 3600)).apply()
                 "schedule", "clear" -> {
                     val deadline = (call.argument<Number>("deadline")?.toLong() ?: 0L)
-                    val intent = Intent(activity, RestReceiver::class.java)
-                        .setData(Uri.Builder().scheme("fitness-rest").authority("timer").appendPath(owner).build())
-                        .putExtra("owner", owner).putExtra("deadline", deadline)
-                    val pending = PendingIntent.getBroadcast(activity, 0, intent,
-                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                    val pending = alarm(activity, owner, deadline)
                     alarms.cancel(pending)
                     notifications.cancel(notificationId)
                     prefs.edit().putString("session/$owner", session)

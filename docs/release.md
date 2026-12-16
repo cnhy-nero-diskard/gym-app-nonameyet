@@ -101,12 +101,15 @@ There are two kinds of release build. The difference is what goes into the APK, 
 | Firebase config | Your `firebase-client.local.json`, compiled in | None |
 | Who installs it | You, on your own devices | Anyone, once the app can connect to their own Firebase project at runtime |
 | File name | `pawisdom-<version>+<code>-personal.apk` | `pawisdom-<version>+<code>-public.apk` |
+| Version code | Above the personal high-water mark | Above the personal high-water mark |
+
+A personal build is now also the transition build: on a device with no saved connection, it offers to move the installation to the project compiled into it. See [Move a personal installation](#move-a-personal-installation).
 
 Build one with:
 
 ```sh
-tool/build_release.sh personal
-tool/build_release.sh personal --build-name 0.2.0 --build-number 2   # a later release
+tool/build_release.sh personal --build-number 4
+tool/build_release.sh personal --build-name 0.2.0 --build-number 5   # a later release
 ```
 
 The wrapper:
@@ -114,7 +117,7 @@ The wrapper:
 2. runs the release check in the matching mode
 3. copies the APK and a `.sha256` file to `build/release/`
 
-Each new release needs a higher `--build-number` than the one installed, or Android won't treat it as an update.
+Each new release needs a higher `--build-number` than the one installed, or Android won't treat it as an update. A personal build also refuses a code at or below the high-water mark: see [Version codes](#version-codes).
 
 To check any APK directly:
 
@@ -138,6 +141,34 @@ The check unpacks the APK before scanning, because compressed entries hide text.
 3. Grant Health Connect access again when the app asks.
 
 Never attach a personal APK to a GitHub release, issue or pull request, or share it in a chat or a shared drive. It carries your Firebase project's client configuration.
+
+## Version codes
+
+Personal and public builds install over each other, so their version codes share one sequence. `android/personal-high-water-mark` records the highest code ever issued to a personal, transition or repair build, including manual builds. It starts at 3, the highest personal code built before the transition build. If you ever installed a higher personal code, raise the mark to it first.
+
+- `tool/build_release.sh personal` refuses a code at or below the mark, before building and again on the finished APK.
+- Before installing a personal build, raise the mark to its code on `main`. Builds made on other branches or machines then can't reuse it.
+- Allocate codes like this:
+  - **Transition build:** above every personal code, which is the mark.
+  - **Repair build:** a transition build for a device that already runs a public release. It needs a code above that public release's code, which you can read with `adb shell dumpsys package dev.diskard.pawisdom | grep versionCode`.
+  - **Every public release:** above the mark, so it installs over any personal, transition or repair build.
+
+Personal builds have no updater. A device on a repair build returns to public releases when you install the next public release directly, with `adb install -r` or by opening the downloaded APK. Its code is above the mark, which you raised for the repair build, so it installs over it and keeps the app's data.
+
+## Move a personal installation
+
+Personal builds before the transition build kept their Firebase project only in the APK. A public release can't tell which project that data belongs to, so the move happens in a transition build: a personal build at the current version of the app.
+
+1. Build it with `tool/build_release.sh personal --build-number <code above the mark>` and raise the mark on `main`.
+2. Install it over the personal build with `adb install -r`. Don't uninstall first: changes that haven't synced live only on the device.
+3. Open Pawisdom and tap **Start the move**. It saves the compiled project on the device, scopes the rest timer and Health Connect settings to the project, then waits until the signed-in account’s changes have synced. Earlier signed-out accounts may still have queued changes; Pawisdom warns about this and preserves the project’s Firestore cache if you disconnect. Sign in to those accounts while online to recover their changes. If the app closes, the move continues the next time it opens.
+4. Install the next public release over it.
+
+A transition build never imports its compiled project again once the move completed, even after you disconnect it.
+
+If a public release finds a personal build's data, or a move that hasn't finished, it shows a migration gate. The gate doesn't start Firebase or offer another project, and leaves the data untouched. To recover, install a repair build over the public release, without uninstalling: a transition build whose code is above the installed public release (see [Version codes](#version-codes)). It finishes the move, including pending writes. Then install the next public release directly.
+
+Keep the transition build until every device you own has moved to public releases.
 
 ## Distribution
 
@@ -197,6 +228,60 @@ A personal build carries its project's client configuration, and anyone with the
 4. **Prune debug tokens** as described above.
 
 In the app, **Create an account** now ends in an error, and the console lists no new user.
+
+## Runtime Firebase connection
+
+A public build carries no Firebase configuration. On first launch it asks its user to connect their own project, either through Google discovery or by choosing a `google-services.json` file. The README covers what users see ([Connect the app](../README.md#connect-the-app)). This section covers what the publisher sets up once, and what each user's project needs.
+
+### Publisher OAuth client
+
+Google discovery needs one Android OAuth client, registered by whoever signs the public APK. Android matches it by package name and signing certificate, so the APK carries no client ID and no secret. Nothing in this section is private configuration, and none of it goes into the repository or the APK.
+
+Do these steps once, in a Google Cloud project you control (the examples use `pawisdom`). They change live settings, so do them yourself or approve each one.
+
+1. **Enable the Firebase Management API.** In the Cloud console, open APIs & Services → Enable APIs and services → **Firebase Management API** → Enable. Discovery calls it with each user's own token. Google counts those requests against this project's quota, because it owns the OAuth client. The API has no charge.
+2. **Configure the consent screen.** Open Google Auth Platform (APIs & Services → OAuth consent screen):
+   - **Branding:** app name `Pawisdom`, a support email you read, and developer contact details. A logo, home page or privacy policy link makes the app subject to brand verification, so add them only when you're ready for it.
+   - **Audience:** user type **External**. While the publishing status is **Testing**, only the listed test users (up to 100) can grant access.
+   - **Data access:** add exactly one scope, `https://www.googleapis.com/auth/firebase.readonly`.
+3. **Create the Android client.** Under Clients → **Create client**, choose **Android**, enter the package `dev.diskard.pawisdom` and the release certificate's SHA-1. Read the SHA-1 from the keystore:
+
+   ```sh
+   keytool -list -v -keystore ~/.config/pawisdom/release/pawisdom-release.jks -alias pawisdom | grep SHA1
+   ```
+
+   Debug builds sign with a different key. To try discovery from a debug build, create a second Android client with the debug SHA-1 (`keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android`), and delete it when you're done.
+
+Pawisdom requests the scope only when the user taps **Find my projects with Google**. It asks for no offline access and keeps the access token in memory only. It clears the token from the device's cache when discovery finishes, fails or is cancelled.
+
+### Consent review
+
+`firebase.readonly` grants read access to **every** Firebase project the Google account can open, not only the one the user picks. The consent screen says so, and so does setup. Before the first public release:
+
+1. In Data access, check how the console classifies `firebase.readonly`. If it's marked **sensitive** or **restricted**, submit the app for verification and wait for approval before moving the publishing status to **In production**. Until then, discovery works only for test users, and file import works for everyone.
+2. Keep the scope list to that one scope. Adding scopes restarts verification.
+3. Tell users how to revoke access: remove Pawisdom under **Third-party apps & services** at [myaccount.google.com/permissions](https://myaccount.google.com/permissions). Google may keep the grant after Pawisdom discards its token, so a later discovery can skip the prompt.
+
+**Check the steps with a test account.** Use a Google account that isn't the owner's, listed as a test user, with access to one prepared test project and nothing else. Install a release build on a real phone signed in to that account, then:
+
+1. Tap **Find my projects with Google**. The consent screen names Pawisdom and read-only Firebase access.
+2. The project list shows only the test project. Choose it, confirm the identity and reach the email sign-in.
+3. Revoke access at myaccount.google.com/permissions. Disconnect, then try discovery again: Google asks for consent again.
+4. Deny consent once: setup explains it and still offers file import.
+
+Record the date, build and outcome in the pull request that enables public releases. Don't commit screenshots of the account or project.
+
+### Prepare a user's project
+
+Each user's project needs, before they connect it:
+
+- an Android app registered with package `dev.diskard.pawisdom`
+- the release certificate's SHA-256 on that app, for Play Integrity ([Register the release certificate](#register-the-release-certificate))
+- Authentication with **Email/Password** enabled
+- a Firestore database with the included rules deployed
+- for the Gemini fallback: Firebase AI Logic with the Gemini Developer API, monitoring off, and App Check with Play Integrity ([App Check with Play Integrity](#app-check-with-play-integrity-sideloaded-apks))
+
+Google discovery also needs the user's account to be able to open the project. File import needs only the project's `google-services.json`.
 
 ## Deploy Pawisdom on your own infrastructure
 

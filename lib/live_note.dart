@@ -13,6 +13,7 @@ import 'swap.dart';
 import 'plan_panel.dart';
 import 'rest_timer.dart';
 import 'training_context.dart';
+import 'connection/generation.dart';
 
 class LiveNote extends StatefulWidget {
   const LiveNote({super.key, required this.store});
@@ -64,11 +65,16 @@ class _LiveNoteState extends State<LiveNote> {
     editing = true;
     setState(() {});
     unawaited(
-      widget.store.draft
-          .set(draft, SetOptions(merge: true))
+      writer
+          .set(widget.store.draft, draft, SetOptions(merge: true))
           .catchError(showProblem),
     );
   }
+
+  Writer get writer => widget.store.writer;
+
+  /// Closes when disconnect begins: nothing started under it writes after.
+  Generation get generation => widget.store.generation;
 
   Future<void> chooseRoutine() async {
     final chosen = await Navigator.push<List<Json>>(
@@ -85,18 +91,19 @@ class _LiveNoteState extends State<LiveNote> {
   }
 
   Timer? debounce;
-  final inFlight = <String>{};
-  final processingSessions = <String>{};
   late final StreamSubscription<QuerySnapshot<Fields>> pendingSubscription;
 
+  /// Finishes a saved session's pending interpretations once per generation.
   Future<void> finishPreviews(QueryDocumentSnapshot<Fields> doc) async {
-    if (!processingSessions.add(doc.id)) return;
+    final owner = generation;
+    final claim = 'finished/${doc.id}';
+    if (!owner.claim(claim)) return;
     final data = doc.data();
     final entries = readAnnotations(data['annotations']);
     try {
       for (final line in List<Fields>.from(data['lines'] ?? [])) {
         final entry = entries[line['id']];
-        if (!mounted) return;
+        if (!mounted || !owner.isOpen) return;
         if (entry == null || !['pending', 'retry'].contains(entry['state'])) {
           continue;
         }
@@ -111,27 +118,36 @@ class _LiveNoteState extends State<LiveNote> {
         } catch (_) {
           result = {...entry, 'state': 'retry'};
         }
-        if (!mounted) return;
+        // A result from a closed generation is dropped; the line stays
+        // pending and the next generation retries it.
+        if (!mounted || !owner.isOpen) return;
         await updateFinishedAnnotation(
+          writer,
           doc.reference,
           line['id'],
           entry,
           result,
         );
       }
-      if (mounted) await doc.reference.update({'awaitingModel': false});
+      if (mounted) {
+        await writer.update(doc.reference, {'awaitingModel': false});
+      }
+    } on GenerationClosed {
+      return;
     } catch (e) {
       if (mounted) showProblem(e);
     } finally {
-      processingSessions.remove(doc.id);
+      owner.unclaim(claim);
     }
   }
 
   void schedulePreview() {
     debounce?.cancel();
+    final owner = generation;
+    if (!owner.isOpen) return;
     debounce = Timer(const Duration(milliseconds: 800), () async {
       for (final line in [...lines]) {
-        if (!mounted) return;
+        if (!mounted || !owner.isOpen) return;
         if (annotations[line['id']]?['state'] == 'pending') await preview(line);
       }
     });
@@ -141,24 +157,26 @@ class _LiveNoteState extends State<LiveNote> {
     final id = line['id'] as String;
     final entry = annotations[id];
     if (entry == null) return;
+    final owner = generation;
     final session = sessionId;
-    final key = '$session/$id/${line['revision']}';
-    if (!inFlight.add(key)) return;
+    final key = 'draft/$session/$id/${line['revision']}';
+    if (!owner.claim(key)) return;
     Json result;
     try {
       result = await contextualize(line, entry, rules, equipment);
     } catch (_) {
       result = {...entry, 'state': 'retry'};
     } finally {
-      inFlight.remove(key);
+      owner.unclaim(key);
     }
-    if (!mounted) return;
+    // Dropped after disconnect began: the annotation stays pending for retry.
+    if (!mounted || !owner.isOpen) return;
     if (sessionId != session) return;
     if (!acceptsModel(annotations[id], entry)) return;
     setState(() => annotations[id] = result);
     unawaited(
-      widget.store.draft
-          .update({'annotations.$id': result})
+      writer
+          .update(widget.store.draft, {'annotations.$id': result})
           .catchError(showProblem),
     );
   }
@@ -180,6 +198,7 @@ class _LiveNoteState extends State<LiveNote> {
         .snapshots(includeMetadataChanges: true)
         .listen((snapshot) {
           if (snapshot.metadata.isFromCache || !mounted) return;
+          if (!generation.isOpen) return;
           for (final doc in snapshot.docs) {
             if (!doc.metadata.hasPendingWrites) unawaited(finishPreviews(doc));
           }
@@ -230,6 +249,7 @@ class _LiveNoteState extends State<LiveNote> {
   }
 
   void showProblem(Object error) {
+    if (error is GenerationClosed) return;
     if (mounted) {
       setState(() => problem = 'Could not save or load this note: $error');
     }
@@ -260,7 +280,7 @@ class _LiveNoteState extends State<LiveNote> {
     final next = await editRules(context, rules);
     if (next == null || !mounted) return;
     setState(() => rules = next);
-    unawaited(rulesRef.set(next).catchError(showProblem));
+    unawaited(writer.set(rulesRef, next).catchError(showProblem));
   }
 
   Future<void> correct(String id) async {
@@ -278,8 +298,8 @@ class _LiveNoteState extends State<LiveNote> {
     };
     setState(() => annotations[id] = value);
     unawaited(
-      widget.store.draft
-          .update({'annotations.$id': value})
+      writer
+          .update(widget.store.draft, {'annotations.$id': value})
           .catchError(showProblem),
     );
     final alias = next['alias'] as String?;
@@ -292,7 +312,7 @@ class _LiveNoteState extends State<LiveNote> {
           alias.toLowerCase(): next['annotation']['exercise']['value'],
         },
       };
-      unawaited(rulesRef.set(updated).catchError(showProblem));
+      unawaited(writer.set(rulesRef, updated).catchError(showProblem));
     }
   }
 
@@ -317,8 +337,8 @@ class _LiveNoteState extends State<LiveNote> {
       problem = null;
     });
     unawaited(
-      widget.store.draft
-          .set({
+      writer
+          .set(widget.store.draft, {
             ...draft,
             'annotations': annotations,
           }, SetOptions(mergeFields: [...draft.keys, 'annotations']))
@@ -345,10 +365,9 @@ class _LiveNoteState extends State<LiveNote> {
         activities.length == 1 &&
         lines.where((l) => l['text'].toString().trim().isNotEmpty).length == 1;
     unawaited(
-      RestTimer.clear(widget.store.owner.id, sessionId).catchError(showProblem),
+      RestTimer.clear(widget.store.localKey, sessionId).catchError(showProblem),
     );
-    final batch = FirebaseFirestore.instance.batch();
-    batch.set(widget.store.sessions.doc(sessionId), {
+    final finished = <String, dynamic>{
       ...draft,
       'annotations': annotations,
       'awaitingModel': annotations.values.any(
@@ -360,8 +379,8 @@ class _LiveNoteState extends State<LiveNote> {
       'activities': activities,
       'date': Timestamp.now(),
       'original': note.text,
-    });
-    batch.delete(widget.store.draft);
+    };
+    final finishedRef = widget.store.sessions.doc(sessionId);
     final previous = note.text;
     final previousId = sessionId;
     final previousStart = started;
@@ -370,21 +389,27 @@ class _LiveNoteState extends State<LiveNote> {
     final previousAnnotations = annotations;
     final previousItems = items, previousBusy = busy, previousActive = activeId;
     unawaited(
-      batch.commit().catchError((Object e) {
-        if (!mounted) return;
-        if (note.text.isEmpty) {
-          note.text = previous;
-          sessionId = previousId;
-          started = previousStart;
-          lines = previousLines;
-          observations = previousObservations;
-          annotations = previousAnnotations;
-          items = previousItems;
-          busy = previousBusy;
-          activeId = previousActive;
-        }
-        showProblem(e);
-      }),
+      writer
+          .commit(
+            (batch) => batch
+              ..set(finishedRef, finished)
+              ..delete(widget.store.draft),
+          )
+          .catchError((Object e) {
+            if (!mounted) return;
+            if (note.text.isEmpty) {
+              note.text = previous;
+              sessionId = previousId;
+              started = previousStart;
+              lines = previousLines;
+              observations = previousObservations;
+              annotations = previousAnnotations;
+              items = previousItems;
+              busy = previousBusy;
+              activeId = previousActive;
+            }
+            showProblem(e);
+          }),
     );
     setState(() {
       editing = true;
@@ -480,7 +505,7 @@ class _LiveNoteState extends State<LiveNote> {
         if (ready)
           RestTimer(
             key: ValueKey(sessionId),
-            owner: widget.store.owner.id,
+            owner: widget.store.localKey,
             session: sessionId,
             onStart: startRest,
           ),

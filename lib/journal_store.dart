@@ -1,12 +1,30 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'connection/generation.dart';
+import 'connection/services.dart';
+
 typedef Fields = Map<String, dynamic>;
 
+/// The device key for one account in one project. Native preferences are
+/// stored as `<name>/<project>/<uid>`; a key without the project is legacy.
+String deviceKey(String projectId, String uid) => '$projectId/$uid';
+
+/// One account's journal in the connected project. Every write goes through
+/// [writer], bound to the connection generation the journal opened with.
 class JournalStore {
-  JournalStore(String uid)
-    : owner = FirebaseFirestore.instance.collection('users').doc(uid);
+  JournalStore(String uid, {Generation? generation})
+    : owner = services.firestore.collection('users').doc(uid),
+      writer = Writer(generation ?? Generation.first(), services.firestore);
 
   final DocumentReference<Fields> owner;
+  final Writer writer;
+
+  /// Keys this account's state on the device, such as the rest timer and
+  /// Health Connect imports: the same UID can exist in another project.
+  String get localKey =>
+      deviceKey(owner.firestore.app.options.projectId, owner.id);
+
+  Generation get generation => writer.generation;
   DocumentReference<Fields> get draft => owner.collection('state').doc('draft');
   CollectionReference<Fields> get sessions => owner.collection('sessions');
 }

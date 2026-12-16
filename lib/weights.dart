@@ -365,9 +365,7 @@ class _WeightImportState extends State<WeightImport> {
     try {
       for (final row in valid) {
         final ref = widget.store.sessions.doc(row['id']);
-        final created = await FirebaseFirestore.instance.runTransaction((
-          t,
-        ) async {
+        final created = await widget.store.writer.transaction((t) async {
           if ((await t.get(ref)).exists) return false;
           t.set(ref, {
             'kind': 'weight',

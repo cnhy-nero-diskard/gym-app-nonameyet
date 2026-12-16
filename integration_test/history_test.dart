@@ -1,6 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:pawisdom/account.dart';
+import 'package:pawisdom/connection/services.dart';
 import 'package:pawisdom/history.dart';
 import 'package:pawisdom/journal_store.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,7 +12,7 @@ void main() {
   testWidgets(
     'keeps cached private history and source detail scoped to each account',
     (t) async {
-      await connectFirebase();
+      await connectEmulators();
       final stores = <JournalStore>[];
       final suffix = DateTime.now().microsecondsSinceEpoch;
       for (final name in ['first', 'second']) {

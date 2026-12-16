@@ -25,7 +25,7 @@ class ConnectedWorkouts extends ChangeNotifier {
   String? message;
 
   Future<T?> invoke<T>(String method, [Json extra = const {}]) =>
-      channel.invokeMethod<T>(method, {'owner': store.owner.id, ...extra});
+      channel.invokeMethod<T>(method, {'owner': store.localKey, ...extra});
   void changed() {
     if (!closed) notifyListeners();
   }
@@ -123,7 +123,7 @@ class ConnectedWorkouts extends ChangeNotifier {
   Future<void> save(Json row, int version) async {
     final ref = store.sessions.doc(connectedId(row['origin'], row['sourceId']));
     final samples = List<Map>.from(row['samples'] ?? []);
-    await FirebaseFirestore.instance.runTransaction((t) async {
+    await store.writer.transaction((t) async {
       final current = (await t.get(ref)).data() ?? {};
       if (current['removed'] == true ||
           closed ||
@@ -176,7 +176,7 @@ class ConnectedWorkouts extends ChangeNotifier {
 
 Future<void> removeConnected(JournalStore store, String id) async {
   final ref = store.sessions.doc(id);
-  await FirebaseFirestore.instance.runTransaction((t) async {
+  await store.writer.transaction((t) async {
     final data = (await t.get(ref)).data();
     if (data == null) return;
     for (var i = 0; i < (data['chunks'] as int? ?? 0); i++) {

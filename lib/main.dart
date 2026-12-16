@@ -3,6 +3,11 @@ import 'package:material_ui/material_ui.dart';
 
 import 'account.dart';
 import 'ai_settings.dart';
+import 'connection/config.dart';
+import 'connection/generation.dart';
+import 'connection/services.dart';
+import 'connection/session.dart';
+import 'connection/startup.dart';
 import 'history.dart';
 import 'health.dart';
 import 'gym.dart';
@@ -14,12 +19,11 @@ import 'live_note.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(WorkoutJournal(connection: connectFirebase()));
+  runApp(const WorkoutJournal());
 }
 
 class WorkoutJournal extends StatelessWidget {
-  const WorkoutJournal({super.key, required this.connection});
-  final Future<void> connection;
+  const WorkoutJournal({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -28,48 +32,107 @@ class WorkoutJournal extends StatelessWidget {
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff285c49)),
       ),
-      home: FutureBuilder<void>(
-        future: connection,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return const Scaffold(
-              body: SafeArea(
-                child: Center(
-                  child: Text(
-                    'Firebase configuration is unavailable. Check the project settings for this build.',
-                  ),
+      // Emulator mode is resolved before any saved configuration.
+      home: useEmulators
+          ? Connecting(connection: connectEmulators())
+          : _startup(),
+    );
+  }
+
+  /// A personal build is a transition build: it carries the configuration
+  /// it offers to migrate. A public build carries none.
+  static Widget _startup() {
+    final ClientConfig? compiled;
+    try {
+      compiled = compiledConfig;
+    } on ConfigProblem catch (problem) {
+      return Scaffold(
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              "This build's Firebase configuration is invalid: $problem",
+            ),
+          ),
+        ),
+      );
+    }
+    return Startup(journal: (_) => const AuthGate(), compiled: compiled);
+  }
+}
+
+/// Starts the emulators' fixed configuration.
+class Connecting extends StatelessWidget {
+  const Connecting({super.key, required this.connection});
+  final Future<void> connection;
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<void>(
+      future: connection,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Scaffold(
+            body: SafeArea(
+              child: Center(
+                child: Text(
+                  'Firebase configuration is unavailable. Check the project settings for this build.',
                 ),
               ),
-            );
-          }
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Scaffold(
-              body: Center(child: CircularProgressIndicator()),
-            );
-          }
-          return StreamBuilder<User?>(
-            stream: FirebaseAuth.instance.authStateChanges(),
-            builder: (context, auth) {
-              if (auth.connectionState == ConnectionState.waiting) {
-                return const Scaffold(
-                  body: Center(child: CircularProgressIndicator()),
-                );
-              }
-              final user = auth.data;
-              return user == null
-                  ? const SignIn()
-                  : JournalHome(key: ValueKey(user.uid), uid: user.uid);
-            },
+            ),
           );
-        },
-      ),
+        }
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        return const AuthGate();
+      },
+    );
+  }
+}
+
+/// Journal sign-in is separate from setup: each project has its own accounts.
+class AuthGate extends StatelessWidget {
+  const AuthGate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final session = ConnectionScope.maybeOf(context);
+    // Disconnect unmounts the journal, which cancels its timers, listeners
+    // and model work before pending writes are checked.
+    if (session != null && session.closed) {
+      return Disconnecting(session: session);
+    }
+    final generation = session?.generation;
+    return StreamBuilder<User?>(
+      stream: services.auth.authStateChanges(),
+      builder: (context, auth) {
+        if (auth.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        final user = auth.data;
+        return user == null
+            ? const SignIn()
+            : JournalHome(
+                key: ValueKey('${user.uid}/${generation?.number}'),
+                uid: user.uid,
+                generation: generation,
+              );
+      },
     );
   }
 }
 
 class JournalHome extends StatefulWidget {
-  const JournalHome({super.key, required this.uid});
+  const JournalHome({super.key, required this.uid, this.generation});
   final String uid;
+
+  /// The connection generation this journal writes with.
+  final Generation? generation;
 
   @override
   State<JournalHome> createState() => _JournalHomeState();
@@ -95,7 +158,7 @@ class _JournalHomeState extends State<JournalHome> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed && page == 1) connection.refresh();
   }
 
-  late final store = JournalStore(widget.uid);
+  late final store = JournalStore(widget.uid, generation: widget.generation);
   int page = 0;
 
   @override
@@ -151,25 +214,52 @@ class _JournalHomeState extends State<JournalHome> with WidgetsBindingObserver {
             icon: const Icon(Icons.auto_awesome_outlined),
             onPressed: () => Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => AiSettings(uid: widget.uid)),
+              MaterialPageRoute(builder: (_) => AiSettings(store: store)),
             ),
           ),
+          if (ConnectionScope.maybeOf(context) case final session?)
+            IconButton(
+              tooltip: 'Disconnect project',
+              icon: const Icon(Icons.link_off),
+              onPressed: () => confirmDisconnect(context, session),
+            ),
           IconButton(
             tooltip: 'Sign out',
             icon: const Icon(Icons.logout),
             onPressed: () async {
-              await RestTimer.clear(widget.uid, '');
-              await FirebaseAuth.instance.signOut();
+              final session = ConnectionScope.maybeOf(context);
+              if (session == null) {
+                await services.auth.signOut();
+              } else if (!await session.signOut(services.auth.signOut)) {
+                return;
+              }
+              await RestTimer.clear(store.localKey, '');
             },
           ),
         ],
       ),
       body: SafeArea(
-        child: IndexedStack(
-          index: page,
+        child: Column(
           children: [
-            LiveNote(store: store),
-            History(store: store),
+            if (ConnectionScope.maybeOf(context) case ConnectionSession(
+              :final String message,
+              :final dismiss,
+            ))
+              MaterialBanner(
+                content: Text(message),
+                actions: [
+                  TextButton(onPressed: dismiss, child: const Text('OK')),
+                ],
+              ),
+            Expanded(
+              child: IndexedStack(
+                index: page,
+                children: [
+                  LiveNote(store: store),
+                  History(store: store),
+                ],
+              ),
+            ),
           ],
         ),
       ),
