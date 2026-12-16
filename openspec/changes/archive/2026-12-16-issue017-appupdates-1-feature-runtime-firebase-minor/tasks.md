@@ -1,5 +1,7 @@
 # Tasks
 
+Archived with an approved verification exception on 2026-12-16. [Issue #23](https://github.com/cnhy-nero-diskard/pawisdom/issues/23) tracks the three unchecked items (1.1, 1.2 and the Google discovery portion of 2.4) before external onboarding.
+
 ## 1. Verify prerequisites
 
 - [ ] 1.1 **Deferred.** Test release Play Integrity on a second prepared project with the same signing identity. Record real-device results and resolve failures before rollout.
