@@ -11,6 +11,10 @@
                and the personal high-water mark on main. Its version must also be above
                every published version. Anything that can't be verified, such as a shallow
                clone, a missing mark or an unreadable release history, makes it ineligible.
+  next         The next major, minor or patch version above main's pubspec.yaml version and
+               every published version, with a code above main's, every published code and
+               the personal high-water mark. Set it in pubspec.yaml through a pull request,
+               then start the release with tool/release_tag.sh.
   publish      Repeats the check, verifies the signed pair against the signing job's digest
                and stages notes and both assets in a draft. It downloads the draft's assets
                to verify them, checks the tag again, and only then marks the release stable
@@ -21,10 +25,11 @@ Run it from the repository root with full history, as the release workflow does:
 
   python3 -I tool/release.py protections --tag v0.2.0
   python3 -I tool/release.py check --tag v0.2.0 [--expect-commit <sha>] [--output <file>]
+  python3 -I tool/release.py next --bump minor [--output <file>]
   python3 -I tool/release.py publish --tag v0.2.0 --commit <sha> --digest <sha256> --assets <dir>
 
 It talks to the GitHub API at GITHUB_API_URL for GITHUB_REPOSITORY, with GITHUB_TOKEN if set.
-check can read published releases from a JSON file of release objects given with --releases.
+check and next can read published releases from a JSON file of release objects (--releases).
 """
 
 import argparse
@@ -119,6 +124,17 @@ def pubspec_code(text):
             f"(1 to {MAX_CODE})"
         )
     return int(code)
+
+
+def pubspec_version(text):
+    """The version tuple and code from a pubspec.yaml's version: MAJOR.MINOR.PATCH+CODE."""
+    match = PUBSPEC_VERSION.search(text)
+    if not match:
+        raise Ineligible("pubspec.yaml has no version with a build number, such as 0.2.0+5")
+    name = match.group(1)
+    if not TAG.match(f"v{name}"):
+        raise Ineligible(f"pubspec.yaml's version {name} is not a plain MAJOR.MINOR.PATCH version")
+    return tuple(int(part) for part in name.split(".")), pubspec_code(text)
 
 
 def published_history(releases):
@@ -221,6 +237,42 @@ def check(tag, releases, expect_commit=None, main="origin/main", baseline=RUNTIM
         "version": version,
         "code": str(code),
         "apk": apk_name(version, code),
+    }
+
+
+BUMPS = ("major", "minor", "patch")
+
+
+def next_release(bump, releases, main="origin/main"):
+    """The next version and code for a bump, above everything main and history hold."""
+    if git("rev-parse", "--is-shallow-repository") != "false":
+        raise Ineligible("history is unavailable: this is a shallow clone; fetch full history")
+    try:
+        git("rev-parse", "--verify", "--quiet", f"{main}^{{commit}}")
+    except subprocess.CalledProcessError:
+        raise Ineligible(f"history is unavailable: {main} can't be resolved") from None
+    version, code = pubspec_version(git_file(main, "pubspec.yaml", "main's pubspec.yaml"))
+    mark = read_mark(git_file(main, MARK, "the personal high-water mark"))
+    history = published_history(releases)
+
+    major, minor, patch = max([version] + [entry[1] for entry in history])
+    following = {
+        "major": (major + 1, 0, 0),
+        "minor": (major, minor + 1, 0),
+        "patch": (major, minor, patch + 1),
+    }[bump]
+    next_code = max([code, mark] + [entry[2] for entry in history]) + 1
+    if next_code > MAX_CODE:
+        raise Ineligible(f"the next version code {next_code} is above Android's limit {MAX_CODE}")
+    name = ".".join(str(part) for part in following)
+    return {
+        "main": ".".join(str(part) for part in version) + f"+{code}",
+        "mark": str(mark),
+        "latest": max(history, key=lambda entry: entry[1])[0] if history else "",
+        "tag": f"v{name}",
+        "version": name,
+        "code": str(next_code),
+        "pubspec": f"{name}+{next_code}",
     }
 
 
@@ -338,6 +390,23 @@ def command_check(args):
     print(f"ok    {outputs['tag']} is on {args.main} at {outputs['commit']}")
     print(f"ok    version {outputs['version']}, code {outputs['code']}")
     print(f"\n{outputs['tag']} is eligible: {outputs['apk']}")
+    return 0
+
+
+def command_next(args):
+    try:
+        result = next_release(args.bump, load_releases(args.releases), main=args.main)
+    except Ineligible as problem:
+        print(f"FAIL  {problem}")
+        print(f"\nThe next {args.bump} version can't be worked out.")
+        return 1
+    write_outputs(args.output, {key: result[key] for key in ("tag", "version", "code", "pubspec")})
+    print(f"ok    {args.main} has {result['main']}; the personal high-water mark is {result['mark']}")
+    print(f"ok    latest published release: {result['latest'] or 'none yet'}")
+    print(
+        f"\nNext {args.bump} release: {result['tag']}. Set `version: {result['pubspec']}` in "
+        "pubspec.yaml through a pull request, then run tool/release_tag.sh."
+    )
     return 0
 
 
@@ -860,6 +929,13 @@ def main(argv):
     check_parser.add_argument("--runtime-baseline", default=RUNTIME_BASELINE, help=argparse.SUPPRESS)
     check_parser.add_argument("--output", help="append key=value outputs here, e.g. $GITHUB_OUTPUT")
     check_parser.set_defaults(run=command_check)
+
+    next_parser = commands.add_parser("next", help="work out the next version and code")
+    next_parser.add_argument("--bump", required=True, choices=BUMPS)
+    next_parser.add_argument("--releases", help="a JSON file of release objects, instead of the API")
+    next_parser.add_argument("--main", default="origin/main", help="the main ref (origin/main)")
+    next_parser.add_argument("--output", help="append key=value outputs here")
+    next_parser.set_defaults(run=command_next)
 
     protections_parser = commands.add_parser(
         "protections", help="verify the release environment and tag rulesets"

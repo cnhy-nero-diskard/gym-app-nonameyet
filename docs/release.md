@@ -198,7 +198,7 @@ The check fails closed. A shallow clone, a missing `main`, a missing or unreadab
 
 The workflow builds with the tag's version, without the `v`, as the version name, and the reviewed build number from `pubspec.yaml` as the version code. It never derives a code from a run number or a retry.
 
-To run the check yourself, from a full clone:
+To run the check yourself, from a full clone, use `tool/release_tag.sh --dry-run` for the version on `main`, or for an existing tag:
 
 ```sh
 git fetch origin --tags
@@ -207,19 +207,20 @@ python3 -I tool/release.py check --tag v0.2.0
 
 ### Prepare a release
 
-1. **Pick the version code.** Read the mark on `main` (`android/personal-high-water-mark`) and the code of the latest published release (the number after `+` in its APK name). The new code must be above both. Leave a gap only if you know a repair build will need it.
-2. **Set it in a pull request.** Set `version:` in `pubspec.yaml` to `<version>+<code>`, for example `0.2.0+6`. Merge it like any other change, so the code is reviewed and on `main`. Coordinate manual repair builds and other version-code reservations with releases: wait for any in-flight release to finish before raising the mark or allocating a code.
-3. **Tag the merge commit on `main`.** Write the release notes in the tag's message. Users see them in the release and in the app:
+1. **Work out the version.** Run `git fetch origin`, then `python3 -I tool/release.py next --bump minor` (or `major`, `patch`). It prints the next version above `main`'s and every published version, with a code above `main`'s, every published code and the mark on `main`, for example `0.2.0+6`. Leave a gap in the code only if you know a repair build will need it.
+2. **Set it in a pull request.** Set `version:` in `pubspec.yaml` to that value. Merge it like any other change, so the code is reviewed and on `main`, and let CI pass on `main`. Coordinate manual repair builds and other version-code reservations with releases: wait for any in-flight release to finish before raising the mark or allocating a code.
+3. **Start the release.** Check first, then tag:
 
    ```sh
-   git switch main && git pull --ff-only
-   git tag -a v0.2.0 -m "Pawisdom 0.2.0" -m "What changed, in a few lines."
-   git push origin v0.2.0
+   tool/release_tag.sh --dry-run
+   tool/release_tag.sh -m "Pawisdom 0.2.0" -m "What changed, in a few lines."
    ```
 
-   A lightweight tag, or an annotated tag with only a title, gets notes generated from the merged pull requests.
+   The script fetches `main` and tags its tip as `v<version>` from its `pubspec.yaml`, whatever you have checked out. Before it pushes anything, it runs the protections check and the eligibility check against the published releases, and then it pushes only that tag. A failed check or a dry run leaves no tag behind. The tag message becomes the release notes, which users see in the release and in the app. Without `-m`, the tag has only the title `Pawisdom <version>`, and the notes are generated from the merged pull requests.
 
-If the mark moves above the code before you tag, for example for a repair build, raise the build number in a new pull request and tag that commit. A tag the check refused stays unreleased. Tags can't be moved or reused, so release the fix under the next patch version.
+The script finds GitHub from `origin` and signs in with `gh auth token`; set `GITHUB_REPOSITORY` and `GITHUB_TOKEN` to override them.
+
+If the mark moves above the code before you release, for example for a repair build, the script refuses: raise the build number in a new pull request and run it again. A pushed tag that the workflow refused stays unreleased. Tags can't be moved or reused, so release the fix under the next patch version.
 
 ### Tag protection
 
@@ -272,7 +273,7 @@ Do this once, before the first release tag. These are live repository settings, 
 
 ### The release workflow
 
-`.github/workflows/release.yml` runs on every pushed tag that looks like `v1.2.3`. Its jobs run in order, each with only the access it needs. None of them gets Firebase configuration, a Jev key or an App Check debug token.
+`.github/workflows/release.yml` runs on every pushed tag that looks like `v1.2.3`; start it with `tool/release_tag.sh`. Its jobs run in order, each with only the access it needs. None of them gets Firebase configuration, a Jev key or an App Check debug token.
 
 | Job | Access | What it does |
 |---|---|---|
@@ -304,7 +305,7 @@ Before the first release, and after changing the workflow or the release scripts
 2. Build a real pair with a throwaway key. Create the key with `keytool` in a temporary folder and export it in the four `PAWISDOM_*` secret variables, its fingerprint in `PAWISDOM_RELEASE_CERT`, and a temporary `RUNNER_TEMP`. Then run `tool/sign_release.sh 0.2.0 6 <tmp>/assets`.
 3. Run `tool/smoke_public_apk.sh <tmp>/assets/pawisdom-0.2.0+6-public.apk` on an emulator.
 4. Publish that pair to the fake API: `PAWISDOM_DRY_RUN_ASSETS=<tmp>/assets flutter test test/release/dry_run_test.dart`.
-5. Run the protections check from [Set up the release environment](#set-up-the-release-environment).
+5. Run `tool/release_tag.sh --dry-run`. It runs the protections check from [Set up the release environment](#set-up-the-release-environment) and the eligibility check for the version on `main` against GitHub, and creates no tag.
 
 The first real tag then runs straight through: no job waits for approval.
 
@@ -315,13 +316,13 @@ The state before the first release:
 - The mark on `main` is **5**. The transition (bridge) build is code **4**, reserved in [PR #21](https://github.com/cnhy-nero-diskard/pawisdom/pull/21). The device check on 2026-12-16 then installed a locally built public APK with code **5** on the owner's phone, so the mark covers it too.
 - No release is published.
 
-So the first release needs a code above 5. With `pubspec.yaml` at `0.2.0+6` and the tag `v0.2.0`, the check reports `pawisdom-0.2.0+6-public.apk`. Code 6 installs over both bridge 4 and the test build 5.
+So the first release needs a code above 5. `tool/release.py next --bump minor` suggests `0.2.0+6`. With `pubspec.yaml` at `0.2.0+6`, `tool/release_tag.sh` tags `v0.2.0`, and the check reports `pawisdom-0.2.0+6-public.apk`. Code 6 installs over both bridge 4 and the test build 5.
 
 A device that skipped the bridge reaches the migration gate in 0.2.0+6. It needs a **repair build**: a transition build above the installed public code.
 
 1. Pick the repair code above every code issued so far: 7.
 2. Raise the mark to 7 on `main` in a pull request, then build and install the repair build: `tool/build_release.sh personal --build-number 7`, and `adb install -r` without uninstalling.
-3. The next release needs a code above 7. If `main` already had `0.2.1+7` for it, the check now refuses `v0.2.1`. Raise it to `0.2.1+8` in a pull request and tag that merge commit.
+3. The next release needs a code above 7. If `main` already had `0.2.1+7` for it, the script now refuses `v0.2.1`. Raise it to `0.2.1+8` in a pull request (`tool/release.py next --bump patch` prints that) and run `tool/release_tag.sh` again.
 4. Install 0.2.1+8 on the repaired device directly. It's above 7, so it installs over the repair build and keeps the app's data. That device then follows stable releases again.
 
 ## Distribution
