@@ -93,7 +93,7 @@ void main() {
       'bash',
       ['${root.path}/tool/sign_release.sh', version, code, out, outputs.path],
       environment: {
-        ...?environment ?? secrets(),
+        ...(environment ?? secrets()),
         'RUNNER_TEMP': runner.path,
         'RECORD': '${temp.path}/record',
         'FAKE_BUILD': mode,

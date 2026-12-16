@@ -1,22 +1,29 @@
 #!/usr/bin/env python3
-"""Decides whether a tag may become a stable Pawisdom release. See docs/release.md.
+"""Checks and publishes Pawisdom's stable GitHub releases. See docs/release.md.
 
-  check   A tag is eligible when it is a canonical vMAJOR.MINOR.PATCH tag whose commit is on
-          main and includes the runtime Firebase connection, and when the commit's
-          pubspec.yaml build number is above every published release's code and the personal
-          high-water mark on main. Its version must also be above every published version.
-          Anything that can't be verified, such as a shallow clone, a missing mark or an
-          unreadable release history, makes the tag ineligible.
+  check    A tag is eligible when it is a canonical vMAJOR.MINOR.PATCH tag whose commit is on
+           main and includes the runtime Firebase connection, and when the commit's
+           pubspec.yaml build number is above every published release's code and the
+           personal high-water mark on main. Its version must also be above every published
+           version. Anything that can't be verified, such as a shallow clone, a missing mark
+           or an unreadable release history, makes the tag ineligible.
+  publish  Repeats the check, verifies the signed pair against the signing job's digest, and
+           stages notes and both assets in a draft. It downloads the draft's assets to verify
+           them, checks the tag again, and only then marks the release stable and latest. A
+           failure leaves the draft unpublished; a later run resumes a draft this workflow
+           created. Published releases are never changed.
 
 Run it from the repository root with full history, as the release workflow does:
 
   python3 -I tool/release.py check --tag v0.2.0 [--expect-commit <sha>] [--output <file>]
+  python3 -I tool/release.py publish --tag v0.2.0 --commit <sha> --digest <sha256> --assets <dir>
 
-Published releases come from the GitHub API (GITHUB_API_URL, GITHUB_REPOSITORY and, if set,
-GITHUB_TOKEN), or from a JSON file of release objects given with --releases.
+It talks to the GitHub API at GITHUB_API_URL for GITHUB_REPOSITORY, with GITHUB_TOKEN if set.
+check can read published releases from a JSON file of release objects given with --releases.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -209,17 +216,26 @@ class GitHub:
         self.api = (api or os.environ.get("GITHUB_API_URL") or "https://api.github.com").rstrip("/")
         self.repo = repo or os.environ.get("GITHUB_REPOSITORY", "")
         self.token = os.environ.get("GITHUB_TOKEN", "") if token is None else token
-        url = urllib.parse.urlsplit(self.api)
-        if url.scheme != "https" and not (
-            url.scheme == "http" and url.hostname in ("127.0.0.1", "localhost")
-        ):
+        if not self._secure(self.api):
             raise ApiError(f"refusing a non-HTTPS GitHub API URL: {self.api}")
+        host = urllib.parse.urlsplit(self.api).hostname or ""
+        # api.github.com uploads through uploads.github.com; GitHub Enterprise uses one host.
+        self.hosts = {host, re.sub(r"^api\.", "uploads.", host)}
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", self.repo):
             raise ApiError("GITHUB_REPOSITORY must name the repository as owner/name")
+
+    @staticmethod
+    def _secure(url):
+        parts = urllib.parse.urlsplit(url)
+        return parts.scheme == "https" or (
+            parts.scheme == "http" and parts.hostname in ("127.0.0.1", "localhost")
+        )
 
     def request(self, method, url, body=None, data=None, content_type=None, accept=None, timeout=60):
         if not url.startswith(("http://", "https://")):
             url = f"{self.api}/repos/{self.repo}{url}"
+        elif not self._secure(url) or urllib.parse.urlsplit(url).hostname not in self.hosts:
+            raise ApiError(f"refusing to send the GitHub token to {url}")
         if body is not None:
             data = json.dumps(body).encode()
             content_type = "application/json"
@@ -303,6 +319,221 @@ def command_check(args):
     return 0
 
 
+BOT = "github-actions[bot]"
+SIGNATURE = re.compile(r"\n?-----BEGIN (PGP|SSH) SIGNATURE-----.*\Z", re.DOTALL)
+
+
+class PublishError(Exception):
+    """Publication stopped before the release became public."""
+
+
+def sha256_of(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as file:
+        for block in iter(lambda: file.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def verify_assets(folder, apk, digest):
+    """Returns the pair's paths once the artifact holds exactly the checked pair."""
+    if not re.fullmatch(r"[0-9a-f]{64}", digest or ""):
+        raise PublishError("the signing job's digest is missing or malformed")
+    expected = {apk, f"{apk}.sha256"}
+    try:
+        found = set(os.listdir(folder))
+    except OSError:
+        found = set()
+    if found != expected:
+        problems = []
+        if expected - found:
+            problems.append(f"missing {', '.join(sorted(expected - found))}")
+        if found - expected:
+            problems.append(f"unexpected {', '.join(sorted(found - expected))}")
+        raise PublishError(f"the release artifact is incomplete: {'; '.join(problems)}")
+    apk_path = os.path.join(folder, apk)
+    checksum_path = f"{apk_path}.sha256"
+    actual = sha256_of(apk_path)
+    if actual != digest:
+        raise PublishError(
+            f"{apk} doesn't match the signing job's digest: {actual}, expected {digest}"
+        )
+    with open(checksum_path, "rb") as file:
+        if file.read() != f"{digest}  {apk}\n".encode():
+            raise PublishError(f"{apk}.sha256 doesn't match the APK")
+    return apk_path, checksum_path
+
+
+def remote_tag(github, tag):
+    """The commit the tag points to on GitHub now, and an annotated tag's message."""
+    target = github.json("GET", f"/git/ref/tags/{urllib.parse.quote(tag)}").get("object") or {}
+    message = None
+    for _ in range(5):
+        if target.get("type") == "commit":
+            return target.get("sha"), message
+        if target.get("type") != "tag":
+            break
+        annotated = github.json("GET", f"/git/tags/{target.get('sha')}")
+        if message is None:
+            message = annotated.get("message") or ""
+        target = annotated.get("object") or {}
+    raise PublishError(f"tag {tag} doesn't resolve to a commit on GitHub")
+
+
+def expect_tag(github, tag, commit):
+    actual, message = remote_tag(github, tag)
+    if actual != commit:
+        raise PublishError(f"tag {tag} moved: it points to {actual}, not the verified {commit}")
+    return message
+
+
+def tag_notes(message):
+    """An annotated tag's reviewed notes, or None when it has nothing beyond a title."""
+    text = SIGNATURE.sub("", message or "").strip()
+    title, _, body = text.partition("\n\n")
+    return f"{text}\n" if title and body.strip() else None
+
+
+def release_notes(github, tag, message):
+    notes = tag_notes(message)
+    if notes is None:
+        generated = github.json("POST", "/releases/generate-notes", {"tag_name": tag}) or {}
+        notes = generated.get("body") or ""
+    if not notes.strip():
+        raise PublishError("the release notes are empty")
+    return notes
+
+
+def upload(github, release, path, name, content_type):
+    url = re.sub(r"\{[^}]*\}$", "", release.get("upload_url") or "")
+    with open(path, "rb") as file:
+        data = file.read()
+    try:
+        github.request(
+            "POST",
+            f"{url}?name={urllib.parse.quote(name)}",
+            data=data,
+            content_type=content_type,
+            timeout=900,
+        )
+    except ApiError as error:
+        raise PublishError(f"the upload of {name} was interrupted: {error}") from None
+
+
+def stage_and_publish(github, tag, outputs, digest, folder, log):
+    """Stages a verified draft, then promotes it. Returns the published release."""
+    commit, version, apk = outputs["commit"], outputs["version"], outputs["apk"]
+    checksum = f"{apk}.sha256"
+    apk_path, checksum_path = verify_assets(folder, apk, digest)
+    log(f"ok    the artifact holds only {apk} and {checksum}, matching the signing digest")
+    message = expect_tag(github, tag, commit)
+    log(f"ok    {tag} still points to {commit} on GitHub")
+    notes = release_notes(github, tag, message)
+    log("ok    release notes " + ("from the tag message" if tag_notes(message) else "generated"))
+
+    existing = [r for r in github.paginate("/releases") if r.get("tag_name") == tag]
+    if any(not release.get("draft") for release in existing):
+        raise PublishError(f"{tag} is already published; published releases never change")
+    if len(existing) > 1:
+        raise PublishError(f"{tag} has {len(existing)} drafts: delete them and re-run")
+    name = f"Pawisdom {version}"
+    if existing:
+        draft = existing[0]
+        author = (draft.get("author") or {}).get("login")
+        if author != BOT:
+            raise PublishError(
+                f"the draft for {tag} was created by {author or 'someone else'}, not this "
+                "workflow: inspect it, delete it and re-run"
+            )
+        unexpected = sorted(
+            asset.get("name", "?")
+            for asset in draft.get("assets") or []
+            if asset.get("name") not in (apk, checksum)
+        )
+        if unexpected:
+            raise PublishError(
+                f"the draft for {tag} has unexpected assets ({', '.join(unexpected)}): "
+                "inspect it, delete it and re-run"
+            )
+        # Unpublished leftovers of an earlier attempt: replaced by the verified pair.
+        for asset in draft.get("assets") or []:
+            github.request("DELETE", f"/releases/assets/{asset['id']}")
+            log(f"ok    removed the earlier draft's {asset['name']} ({asset.get('state')})")
+        draft = github.json(
+            "PATCH",
+            f"/releases/{draft['id']}",
+            {"name": name, "body": notes, "draft": True, "prerelease": False},
+        )
+        log(f"ok    resumed the draft for {tag}")
+    else:
+        draft = github.json(
+            "POST",
+            "/releases",
+            {"tag_name": tag, "name": name, "body": notes, "draft": True, "prerelease": False},
+        )
+        log(f"ok    created a draft for {tag}")
+
+    upload(github, draft, apk_path, apk, "application/vnd.android.package-archive")
+    upload(github, draft, checksum_path, checksum, "text/plain")
+
+    # Verify what GitHub holds, not what was sent.
+    draft = github.json("GET", f"/releases/{draft['id']}")
+    if not draft.get("draft") or draft.get("tag_name") != tag:
+        raise PublishError(f"the draft for {tag} changed during staging")
+    assets = {asset.get("name"): asset for asset in draft.get("assets") or []}
+    if set(assets) != {apk, checksum}:
+        raise PublishError(f"the draft holds {', '.join(sorted(assets)) or 'nothing'}, not the pair")
+    expected = {apk: digest, checksum: sha256_of(checksum_path)}
+    for asset_name, asset in assets.items():
+        if asset.get("state") != "uploaded":
+            raise PublishError(f"{asset_name} is {asset.get('state')} on GitHub: its upload didn't finish")
+        if asset.get("digest") and asset["digest"] != f"sha256:{expected[asset_name]}":
+            raise PublishError(f"GitHub reports {asset_name} with another digest: {asset['digest']}")
+        _, _, payload = github.request(
+            "GET",
+            f"/releases/assets/{asset['id']}",
+            accept="application/octet-stream",
+            timeout=900,
+        )
+        if hashlib.sha256(payload).hexdigest() != expected[asset_name]:
+            raise PublishError(f"the uploaded {asset_name} doesn't match what was verified")
+    log("ok    the draft holds both assets, downloaded and matching")
+
+    expect_tag(github, tag, commit)
+    published = github.json(
+        "PATCH",
+        f"/releases/{draft['id']}",
+        {"draft": False, "prerelease": False, "make_latest": "true"},
+    )
+    if published.get("draft") or published.get("prerelease"):
+        raise PublishError(f"{tag} didn't become a stable release")
+    latest = github.json("GET", "/releases/latest")
+    if latest.get("id") != published.get("id"):
+        raise PublishError(f"{tag} was published but isn't the latest release")
+    log(f"ok    {tag} is the latest stable release")
+    return published
+
+
+def command_publish(args):
+    try:
+        github = GitHub()
+        outputs = check(
+            args.tag,
+            load_releases(None),
+            expect_commit=args.commit,
+            main=args.main,
+            baseline=args.runtime_baseline,
+        )
+        print(f"ok    {args.tag} is still eligible: {outputs['apk']}")
+        release = stage_and_publish(github, args.tag, outputs, args.digest, args.assets, print)
+    except (Ineligible, PublishError, ApiError) as problem:
+        print(f"FAIL  {problem}")
+        print(f"\n{args.tag} was not published. A draft stays unpublished; see docs/release.md.")
+        return 1
+    print(f"\n{args.tag} is published: {release.get('html_url') or release.get('id')}")
+    return 0
+
+
 def main(argv):
     parser = argparse.ArgumentParser(prog="tool/release.py", description=__doc__.split("\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -315,6 +546,15 @@ def main(argv):
     check_parser.add_argument("--runtime-baseline", default=RUNTIME_BASELINE, help=argparse.SUPPRESS)
     check_parser.add_argument("--output", help="append key=value outputs here, e.g. $GITHUB_OUTPUT")
     check_parser.set_defaults(run=command_check)
+
+    publish_parser = commands.add_parser("publish", help="stage, verify and publish a release")
+    publish_parser.add_argument("--tag", required=True)
+    publish_parser.add_argument("--commit", required=True, help="the commit eligibility verified")
+    publish_parser.add_argument("--digest", required=True, help="the signing job's APK SHA-256")
+    publish_parser.add_argument("--assets", required=True, help="the folder holding the pair")
+    publish_parser.add_argument("--main", default="origin/main", help="the main ref (origin/main)")
+    publish_parser.add_argument("--runtime-baseline", default=RUNTIME_BASELINE, help=argparse.SUPPRESS)
+    publish_parser.set_defaults(run=command_publish)
 
     args = parser.parse_args(argv)
     return args.run(args)
