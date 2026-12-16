@@ -29,6 +29,7 @@ check can read published releases from a JSON file of release objects given with
 import argparse
 import fnmatch
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -265,13 +266,16 @@ class GitHub:
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 return response.status, response.headers, response.read()
         except urllib.error.HTTPError as error:
-            detail = error.read()[:1000].decode(errors="replace")
+            try:
+                detail = error.read()[:1000].decode(errors="replace")
+            except (http.client.HTTPException, OSError) as read_error:
+                detail = f"response body could not be read: {read_error}"
             try:
                 detail = json.loads(detail).get("message") or detail
             except (ValueError, AttributeError):
                 pass
             raise ApiError(f"{method} {url} returned {error.code}: {detail}", error.code) from None
-        except (urllib.error.URLError, OSError) as error:
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
             raise ApiError(f"{method} {url} failed: {error}") from None
 
     def json(self, method, url, body=None):

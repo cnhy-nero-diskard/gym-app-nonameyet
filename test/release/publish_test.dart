@@ -186,6 +186,76 @@ void main() {
   );
 
   test(
+    'a committed promotion with a truncated success response is reconciled',
+    () async {
+      github.truncatePromotionResponseStatus = 200;
+
+      final result = await publish();
+
+      expect(result.exitCode, 0, reason: printed(result));
+      expect(
+        result.stdout,
+        contains('confirmed after a lost promotion response'),
+      );
+      expect(github.releases.single.draft, isFalse);
+      expect(github.latestId, github.releases.single.id);
+      final promotion = indexOf('PATCH');
+      expect(github.log.skip(promotion + 1), [
+        'GET /repos/$fakeRepo/releases/1',
+        'GET /repos/$fakeRepo/releases/latest',
+      ]);
+      expect(
+        github.log.where((entry) => entry.startsWith('PATCH')),
+        hasLength(1),
+      );
+    },
+  );
+
+  test(
+    'a committed promotion with a truncated error response is reconciled',
+    () async {
+      github.truncatePromotionResponseStatus = 502;
+
+      final result = await publish();
+
+      expect(result.exitCode, 0, reason: printed(result));
+      expect(
+        result.stdout,
+        contains('confirmed after a lost promotion response'),
+      );
+      expect(github.releases.single.draft, isFalse);
+      expect(github.latestId, github.releases.single.id);
+      expect(
+        github.log.where((entry) => entry.startsWith('PATCH')),
+        hasLength(1),
+      );
+    },
+  );
+
+  test(
+    'truncated reconciliation reads report unknown and require a manual check',
+    () async {
+      github.truncatePromotionResponseStatus = 200;
+      github.truncatedPublishedReleaseResponses = 1;
+      github.truncatedLatestResponses = 1;
+
+      final result = await publish();
+
+      expect(result.exitCode, 1, reason: printed(result));
+      expect(result.stdout, contains('publication status is unknown'));
+      expect(
+        result.stdout,
+        contains('Check the existing release in GitHub before retrying'),
+      );
+      expect(github.releases.single.draft, isFalse);
+      expect(
+        github.log.where((entry) => entry.startsWith('PATCH')),
+        hasLength(1),
+      );
+    },
+  );
+
+  test(
     'unavailable reconciliation reports publication status as unknown',
     () async {
       github.latestFailures = 1;

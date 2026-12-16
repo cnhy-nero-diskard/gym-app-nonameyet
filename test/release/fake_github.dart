@@ -61,6 +61,9 @@ class FakeGitHub {
   int latestFailures = 0;
   int publishedReleaseReadFailures = 0;
   bool failPromotionResponseAfterCommit = false;
+  int? truncatePromotionResponseStatus;
+  int truncatedLatestResponses = 0;
+  int truncatedPublishedReleaseResponses = 0;
   String generatedNotes =
       "## What's Changed\n* Generated from merged pull requests";
 
@@ -249,6 +252,17 @@ class FakeGitHub {
       await response.close();
     }
 
+    Future<void> sendTruncated(int status, Object json) async {
+      final bytes = utf8.encode(jsonEncode(json));
+      response.statusCode = status;
+      response.headers
+        ..contentType = ContentType.json
+        ..contentLength = bytes.length + 100;
+      final socket = await response.detachSocket();
+      socket.add(bytes);
+      await socket.close();
+    }
+
     if (path.startsWith('/download/')) {
       if (request.headers.value('authorization') != null) {
         return send(400, {'message': 'storage received the token'});
@@ -326,11 +340,20 @@ class FakeGitHub {
           return send(503, {'message': 'latest temporarily unavailable'});
         }
         final latest = latestId == null ? null : release(latestId!);
-        return latest == null
-            ? send(404, {'message': 'Not Found'})
-            : send(200, _releaseJson(latest));
+        if (latest == null) return send(404, {'message': 'Not Found'});
+        if (truncatedLatestResponses > 0) {
+          truncatedLatestResponses--;
+          return sendTruncated(200, _releaseJson(latest));
+        }
+        return send(200, _releaseJson(latest));
       case 'GET' when match(r'/releases/(\d+)') != null:
         final found = release(int.parse(match(r'/releases/(\d+)')![1]!));
+        if (found != null &&
+            !found.draft &&
+            truncatedPublishedReleaseResponses > 0) {
+          truncatedPublishedReleaseResponses--;
+          return sendTruncated(200, _releaseJson(found));
+        }
         if (found != null && !found.draft && publishedReleaseReadFailures > 0) {
           publishedReleaseReadFailures--;
           return send(503, {
@@ -370,6 +393,11 @@ class FakeGitHub {
         }
         if (json['draft'] case final bool draft) found.draft = draft;
         if (!found.draft && json['make_latest'] == 'true') latestId = found.id;
+        final truncatedStatus = truncatePromotionResponseStatus;
+        if (!found.draft && truncatedStatus != null) {
+          truncatePromotionResponseStatus = null;
+          return sendTruncated(truncatedStatus, _releaseJson(found));
+        }
         if (!found.draft && failPromotionResponseAfterCommit) {
           failPromotionResponseAfterCommit = false;
           return send(502, {'message': 'promotion response was lost'});
