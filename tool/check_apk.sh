@@ -60,13 +60,25 @@ failures=0
 fail() { echo "FAIL  $*"; failures=$((failures + 1)); }
 pass() { echo "ok    $*"; }
 
-# Signer
+# Signer. Up to build-tools 36, apksigner prints "Signer #1 certificate DN: ..."; from 37 it
+# prints a block per signature scheme, such as "V2 Signer: certificate DN: ...". Read either,
+# require every block to name the same certificate, and fail closed when none can be read.
 signing="$("$apksigner" verify -v --print-certs "$apk" 2>&1)" || { fail "apksigner could not verify the APK"; printf '%s\n' "$signing" | head -5; }
+signer_field() { # field, such as DN: each distinct value once; a source stamp is not a signer
+  printf '%s\n' "$signing" | grep -v '^Source Stamp' |
+    sed -n -E "s/^[^:]*Signer[^:]*:? certificate $1: //p" | sort -u
+}
 signers="$(printf '%s\n' "$signing" | sed -n 's/^Number of signers: //p')"
-dn="$(printf '%s\n' "$signing" | sed -n 's/^Signer #1 certificate DN: //p')"
-actual="$(printf '%s\n' "$signing" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | normalize)"
+dn="$(signer_field DN)"
+actual="$(signer_field 'SHA-256 digest' | tr -d ': ' | tr '[:lower:]' '[:upper:]' | sort -u | sed '/^$/d')"
+certificates="$(printf '%s' "$actual" | grep -c . || true)"
 if [[ "$signers" != "1" ]]; then
   fail "expected exactly one signer, found ${signers:-none}"
+elif [[ -z "$actual" || -z "$dn" ]]; then
+  fail "apksigner printed no signer certificate this check can read"
+  printf '%s\n' "$signing" | grep 'Signer' | grep -v 'public key' | head -5 | sed 's/^/      /'
+elif (( certificates != 1 )); then
+  fail "the signature schemes name different certificates: $(printf '%s' "$actual" | paste -sd, -)"
 elif [[ "$dn" == *"CN=Android Debug"* ]]; then
   fail "signed with an Android debug certificate ($dn)"
 elif [[ -z "$cert" ]]; then
