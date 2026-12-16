@@ -7,7 +7,7 @@
 
 ## 2. Isolated signing
 
-- [ ] 2.1 Add serialized release jobs with restricted permissions. Lint the workflow and verify PR and main checks retain read-only access without signing secrets.
+- [x] 2.1 Add serialized release jobs with restricted permissions. Lint the workflow and verify PR and main checks retain read-only access without signing secrets.
 - [ ] 2.2 Configure temporary signing inputs and invoke tool/build_release.sh public. Test cleanup after failure and confirm the artifact allowlist contains only the checked pair and digest.
 - [ ] 2.3 Add a public startup smoke test. Verify a fresh build reaches setup without owner configuration and a personal artifact fails the public gate.
 
@@ -20,3 +20,4 @@
 
 - **1.1** `flutter test test/release/check_test.dart`: 37 fixture tests pass. They cover lightweight and annotated tags, a moved tag, off-main commits, revisions before the runtime connection, eight prerelease and noncanonical tags, outdated versions, reused and lower codes, duplicate publication, codes equal to and below the mark on current main, a missing or unreadable mark, invalid build numbers, a shallow clone, a missing main or runtime revision, and an unreadable release history.
 - **1.2** Walked docs/release.md through the real history in a scratch clone with `tool/release.py check`. The mark is now 5: bridge 4 and the public test build 5 installed on 2026-12-16. With no published release, `0.2.0+5` was refused at the mark and `0.2.1+6` was eligible. A tag before the runtime connection was refused. After publishing code 6 and raising the mark to 7 for a repair bridge, `0.2.2+7` was refused and `0.2.3+8` was eligible.
+- **2.1** `flutter test test/release/workflow_test.dart`: 8 policy tests pass. ci.yml and android.yml keep `contents: read`, no job-level permissions, no environment and no `secrets.` or `github.token`. release.yml runs only on stable tag pushes in one `release` concurrency group without cancellation, grants nothing by default, gives write access only to publication and signing secrets only to the build step of the `release` environment job, removes signing inputs with `if: always()` before the artifact upload, pins every action to a commit SHA and keeps no checkout credentials. Mutating the workflow to leak a secret into publication and give the startup job write access failed two tests. shellcheck passed on all 19 run steps of the three workflows. The repository's default workflow token is read-only and it has no repository-level Actions secrets or variables. actionlint couldn't run in this session.
