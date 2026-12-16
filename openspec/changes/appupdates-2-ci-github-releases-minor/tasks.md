@@ -16,6 +16,14 @@
 - [x] 3.1 Stage notes and verified assets in a draft. Test incomplete transfers, digest mismatch, tag movement, duplicate publication and successful stable promotion against a fake API.
 - [x] 3.2 Document protected environment setup and failed draft recovery. Dry-run the workflow without public publication and verify approval gates and final filenames.
 
+## 4. Release without an approval pause
+
+Decided by the owner on 2026-12-16. This replaces the owner approval in 1.2 and the approval gate in 3.2.
+
+- [ ] 4.1 Drop the required-reviewer check from the protections preflight and the approval pause from the workflow and docs. Keep the tag-only environment and tag rulesets. Test that an environment without reviewers passes and one that deploys from branches still fails.
+- [ ] 4.2 Add `tool/release.py next` to compute the next version and code for a major, minor or patch bump. Add tool/release_tag.sh to tag the tip of origin/main as v<pubspec version> after local protections and eligibility checks and push only that tag. Test that a dry run, a failed check, an existing tag and an unclean target push nothing.
+- [ ] 4.3 Add a release mode to the shared merge-pr skill: on an explicit release request, bump pubspec through a PR when needed, wait for main CI, run the release script and watch the run. Document it in docs/release.md.
+
 ## Verification on 2026-12-16
 
 - **1.1** `flutter test test/release/check_test.dart`: 37 fixture tests pass. They cover lightweight and annotated tags, a moved tag, off-main commits, revisions before the runtime connection, eight prerelease and noncanonical tags, outdated versions, reused and lower codes, duplicate publication, codes equal to and below the mark on current main, a missing or unreadable mark, invalid build numbers, a shallow clone, a missing main or runtime revision, and an unreadable release history.
