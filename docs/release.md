@@ -182,7 +182,7 @@ Keep the transition build until every device you own has moved to public release
 
 ## Stable releases
 
-Stable releases are GitHub Releases of this repository. Each one holds release notes, one universal `pawisdom-<version>+<code>-public.apk` and its `.apk.sha256`. The release workflow builds them from a tag, after the owner approves. Nothing else publishes a release, and nobody attaches files by hand.
+Stable releases are GitHub Releases of this repository. Each one holds release notes, one universal `pawisdom-<version>+<code>-public.apk` and its `.apk.sha256`. The release workflow builds them from a release tag, which only the owner can create. Nothing else publishes a release, and nobody attaches files by hand.
 
 ### What makes a tag eligible
 
@@ -232,23 +232,26 @@ The read-only preflight checks matching refs and rule types, but GitHub omits `b
 
 Also turn on **Release immutability** under Settings → General → **Releases**, if your repository offers it. Once a release is published, GitHub then refuses any change to its assets and tag. The workflow never replaces a published asset either way.
 
-### Owner approval
+### Who can start a release
 
-A tag only starts the workflow. The signing job waits for the owner's approval in the `release` environment ([Set up the release environment](#set-up-the-release-environment)). Approving releases the signing key to that run, so check what it will run first:
+The release tag is the approval: once it's pushed, nothing pauses the run. Three settings keep that safe:
 
-1. Open the run and read the **Eligibility** job summary: tag, commit, version, code and APK name.
-2. Confirm the commit is the one you meant to release: `git rev-parse v0.2.0^{commit}`.
-3. Review what changed since the last release in the files the signing job runs: `git diff <last tag> v0.2.0 -- .github/workflows tool android pubspec.yaml`. A change you don't recognise there is a reason to reject.
-4. Approve. To stop instead, reject the deployment or cancel the run: no job gets the signing key, and nothing is published.
+- Only you can create a release tag ([Tag protection](#tag-protection)).
+- Only runs for release tags can use the `release` environment and its signing secrets ([Set up the release environment](#set-up-the-release-environment)).
+- The tagged commit must already be on `main`, which only reviewed merges reach, and pass the eligibility check.
+
+So check what will be signed before you tag, not after. Review what changed since the last release in the files the signing job runs: `git diff <last tag> origin/main -- .github/workflows tool android pubspec.yaml`. A change you don't recognise there is a reason not to release.
+
+To stop a release that has started, cancel the run under Actions. Nothing is published before **Publication** marks the release stable; a run cancelled earlier leaves at most an unpublished draft.
 
 ### Set up the release environment
 
 Do this once, before the first release tag. These are live repository settings, so do them yourself.
 
 1. **Create the environment.** Settings → Environments → **New environment**, named `release`.
-2. **Require your approval.** Tick **Required reviewers** and add yourself. Leave **Prevent self-review** off, because you are the only reviewer. Clear **Allow administrators to bypass configured protection rules**, so every run waits for an explicit approval. The preflight cannot prove these UI settings; verify the reviewer and admin-bypass setting here.
+2. **Leave Required reviewers off.** The release tag is the approval ([Who can start a release](#who-can-start-a-release)). If you tick it anyway, every release waits in Actions until you approve it, and the checks still pass.
 3. **Limit it to release tags.** Under **Deployment branches and tags**, choose **Selected branches and tags**, then **Add deployment branch or tag rule** with ref type **Tag** and the pattern `v*.*.*`. Add no branch rule.
-4. **Add the signing secrets to the environment.** Never add them to the repository or an organization: only the signing job, which waits for your approval, can then read them. `gh secret set` reads each value from a pipe or a prompt, so it stays out of your shell history:
+4. **Add the signing secrets to the environment.** Never add them to the repository or an organization: only the signing job, in an environment that admits only release tags, can then read them. `gh secret set` reads each value from a pipe or a prompt, so it stays out of your shell history:
 
    ```sh
    base64 < ~/.config/pawisdom/release/pawisdom-release.jks | tr -d '\n' \
@@ -265,7 +268,7 @@ Do this once, before the first release tag. These are live repository settings, 
    GITHUB_REPOSITORY=cnhy-nero-diskard/pawisdom python3 -I tool/release.py protections --tag v0.2.0
    ```
 
-   Every check line must start with `ok`; the final `NOTE` is a manual UI check, not a failed check. Eligibility has `contents: read` and `actions: read` for the environment and deployment-branch-policy APIs; it has no Actions write permission or signing secrets. The read-only token cannot inspect ruleset bypass lists, and the summary does not prove the environment's reviewer or admin-bypass settings. Verify those in the Settings UI as described above. The workflow runs the same check first and fails closed on any unreadable setting. A local probe does not prove the configured token can read the settings: on the first tag run, verify the Eligibility summary passes with the workflow token, and do not approve **Signed build** until it does. If the repository becomes private and the token can't read them, the check fails closed.
+   Every check line must start with `ok`; the final `NOTE` is a manual UI check, not a failed check. Eligibility has `contents: read` and `actions: read` for the environment and deployment-branch-policy APIs; it has no Actions write permission or signing secrets. The read-only token cannot inspect ruleset bypass lists; verify those in the Settings UI as described in [Tag protection](#tag-protection). The workflow runs the same check first and fails closed on any unreadable setting. A local probe does not prove the configured token can read the settings: on the first release, check that the Eligibility summary passes with the workflow token. If the repository becomes private and the token can't read them, the check fails closed.
 
 ### The release workflow
 
@@ -274,7 +277,7 @@ Do this once, before the first release tag. These are live repository settings, 
 | Job | Access | What it does |
 |---|---|---|
 | Eligibility | Contents and Actions read | `tool/release.py protections`, then `tool/release.py check`. The Actions read permission lets it inspect the release environment and deployment tag policy. The job summary lists the tag, commit, version, code and APK name. |
-| Signed build | Read; the `release` environment | Waits for your approval. It is the only job with the signing secrets. `tool/sign_release.sh` restores the key under `$RUNNER_TEMP`, runs `tool/build_release.sh public`, removes the key on every exit and hands on only the APK and its `.sha256`, as a run artifact kept for one day, with the APK's SHA-256 as the job's digest. It uses no caches. |
+| Signed build | Read; the `release` environment | Runs only for release tags. It is the only job with the signing secrets. `tool/sign_release.sh` restores the key under `$RUNNER_TEMP`, runs `tool/build_release.sh public`, removes the key on every exit and hands on only the APK and its `.sha256`, as a run artifact kept for one day, with the APK's SHA-256 as the job's digest. It uses no caches. |
 | Public start | Read | `tool/smoke_public_apk.sh` on a new emulator. |
 | Publication | Contents write; no secrets | `tool/release.py publish`. It checks the tag and versions again, then checks that the pair matches the digest. It stages notes and both files in a draft and downloads them to verify them. Immediately before promotion, it refreshes `origin/main`, re-reads published releases, and reruns eligibility; a now-stale release stays a draft. It checks the tag once more, then marks the release stable and latest. |
 
@@ -285,8 +288,8 @@ Releases run one at a time. `queue: max` lets up to 100 pending runs wait instea
 Before promotion, a failed run leaves its staged files in an unpublished draft, and any previous stable release remains available. Once the promotion request is attempted, however, GitHub may have published the release even if the response or the later latest-release lookup failed. Read the job summary before retrying; publication code reconciles the specific release and latest state without changing published assets.
 
 - **Eligibility failed.** Nothing was signed. If a protection is missing, fix the setting and use **Re-run all jobs**. If the tag itself is ineligible, it can't be moved: fix `main` and release the next patch version.
-- **Signed build or Public start failed.** Nothing was uploaded. For a passing problem, such as an emulator that didn't boot, use **Re-run failed jobs**; the signing job waits for your approval again. Otherwise fix the cause on `main` and release the next patch version.
-- **Publication failed before promotion.** If the summary says the release was not published and remains a draft, a passing problem such as an interrupted upload can be retried with **Re-run failed jobs** within a day, while the run's artifact still exists. Publication resumes the workflow-created draft, replaces its unpublished leftovers, verifies the pair and then promotes it. If the artifact has expired, use **Re-run all jobs**, which needs your approval and builds the same commit and code again.
+- **Signed build or Public start failed.** Nothing was uploaded. For a passing problem, such as an emulator that didn't boot, use **Re-run failed jobs**. Otherwise fix the cause on `main` and release the next patch version.
+- **Publication failed before promotion.** If the summary says the release was not published and remains a draft, a passing problem such as an interrupted upload can be retried with **Re-run failed jobs** within a day, while the run's artifact still exists. Publication resumes the workflow-created draft, replaces its unpublished leftovers, verifies the pair and then promotes it. If the artifact has expired, use **Re-run all jobs**, which builds the same commit and code again.
 - **Promotion was attempted.** If the summary says the release was published but latest verification failed, do not retry: inspect the existing release and the latest stable release in GitHub. If the summary says publication status is unknown, inspect the existing release and latest state before any retry. A retry refuses an already-published tag without changing it.
 - **Publication refuses the draft.** It leaves a draft alone when someone else created it, when it holds files other than the pair, or when the tag has several drafts. Open the draft under Releases, and if you want to keep anything, compare its APK's `shasum -a 256` with the run's digest. Then delete the drafts for the tag and re-run Publication.
 - **The tag moved, or a digest doesn't match.** Treat it as tampering and don't re-run. Delete the draft, check the tag rulesets and the environment, and find out what happened before you release the next patch version.
@@ -303,7 +306,7 @@ Before the first release, and after changing the workflow or the release scripts
 4. Publish that pair to the fake API: `PAWISDOM_DRY_RUN_ASSETS=<tmp>/assets flutter test test/release/dry_run_test.dart`.
 5. Run the protections check from [Set up the release environment](#set-up-the-release-environment).
 
-The first real tag then shows the approval gate: the run waits at **Signed build** until you approve it.
+The first real tag then runs straight through: no job waits for approval.
 
 ### Walk-through: the first release
 
@@ -324,7 +327,7 @@ A device that skipped the bridge reaches the migration gate in 0.2.0+6. It needs
 ## Distribution
 
 - **Personal builds** go straight to the owner's own devices, never through a release.
-- **Stable public releases** come only from the release workflow, after the owner approves a tag ([Stable releases](#stable-releases)). A public build carries no Firebase configuration: its users connect their own project at runtime ([#17](https://github.com/cnhy-nero-diskard/pawisdom/issues/17)).
+- **Stable public releases** come only from the release workflow, from a release tag only the owner can create ([Stable releases](#stable-releases)). A public build carries no Firebase configuration: its users connect their own project at runtime ([#17](https://github.com/cnhy-nero-diskard/pawisdom/issues/17)).
 - **An in-app updater** comes next. It checks the package name, a higher version code, the `.sha256` asset and that the new APK's signer matches the installed app. Android also refuses an update from another signer. It needs `REQUEST_INSTALL_PACKAGES`.
 - **Android developer verification.** Google is extending developer verification to all certified Android devices in 2027. It started on 2026-09-30 in Brazil, Indonesia, Singapore and Thailand. Once it applies, installing a directly downloaded APK needs the developer to be verified and `dev.diskard.pawisdom` to be registered with an APK signed by this key. `adb install` stays exempt. A free limited-distribution account covers a capped number of devices (reported as 20 or 50), and a Play Console account can register apps distributed outside Play. Register before it reaches your country; tracked in [#18](https://github.com/cnhy-nero-diskard/pawisdom/issues/18).
 

@@ -40,14 +40,18 @@ void main() {
   test('passes with the documented environment and tag rulesets', () async {
     final result = await protections();
     expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
-    expect(result.stdout, contains('requires a reviewer'));
+    expect(
+      result.stdout,
+      contains('ok    the release environment allows only release tags'),
+    );
+    expect(result.stdout, isNot(contains('reviewer')));
     expect(
       result.stdout,
       contains('restrict creating, updating and deleting v0.2.0'),
     );
     expect(
       result.stdout,
-      contains('verify ruleset bypass lists and the environment\'s reviewer'),
+      contains('verify the ruleset bypass lists in GitHub UI'),
     );
     expect(github.writes, isEmpty, reason: 'the check only reads');
   });
@@ -61,7 +65,7 @@ void main() {
     expect(result.stdout, contains("the release environment can't be read"));
   });
 
-  group('approval gate', () {
+  group('release gate', () {
     test('a missing environment and rulesets show at once', () async {
       github.environments.clear();
       github.rulesets.clear();
@@ -76,24 +80,33 @@ void main() {
       );
     });
 
-    test('no required reviewer', () async {
-      release()['protection_rules'] = [
-        {'type': 'wait_timer', 'wait_timer': 5},
-      ];
-      expectUnprotected(
-        await protections(),
-        'the release environment requires no reviewer',
-      );
-    });
+    test(
+      'no reviewer is needed: the owner-created tag is the approval',
+      () async {
+        expect(
+          release()['protection_rules'],
+          isNot(contains(containsPair('type', 'required_reviewers'))),
+        );
+        final result = await protections();
+        expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
+      },
+    );
 
-    test('a reviewer rule without reviewers', () async {
+    test('an owner who keeps a reviewer still passes', () async {
       release()['protection_rules'] = [
-        {'type': 'required_reviewers', 'reviewers': <Object>[]},
+        {
+          'type': 'required_reviewers',
+          'reviewers': [
+            {
+              'type': 'User',
+              'reviewer': {'login': 'owner'},
+            },
+          ],
+        },
+        {'type': 'branch_policy'},
       ];
-      expectUnprotected(
-        await protections(),
-        'the release environment requires no reviewer',
-      );
+      final result = await protections();
+      expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
     });
 
     test('deployments from every branch', () async {

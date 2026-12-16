@@ -154,7 +154,7 @@ void main() {
       },
     );
 
-    test('only the approved signing job sees signing secrets', () {
+    test('only the signing job sees signing secrets', () {
       for (final MapEntry(key: id, value: job) in jobs.entries) {
         job as Map;
         final text = jsonEncode(job);

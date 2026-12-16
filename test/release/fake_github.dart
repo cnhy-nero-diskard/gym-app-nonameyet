@@ -85,22 +85,12 @@ class FakeGitHub {
   /// Rulesets as GET /rulesets/{id} returns them.
   final rulesets = <Map<String, Object?>>[];
 
-  /// The protections docs/release.md describes: an owner-approved release
-  /// environment for release tags, and two active tag rulesets.
+  /// The protections docs/release.md describes: a release environment for
+  /// release tags with no required reviewer, and two active tag rulesets.
   void protect() {
     environments['release'] = {
       'name': 'release',
       'protection_rules': [
-        {
-          'type': 'required_reviewers',
-          'prevent_self_review': false,
-          'reviewers': [
-            {
-              'type': 'User',
-              'reviewer': {'login': 'owner'},
-            },
-          ],
-        },
         {'type': 'branch_policy'},
       ],
       'deployment_branch_policy': {

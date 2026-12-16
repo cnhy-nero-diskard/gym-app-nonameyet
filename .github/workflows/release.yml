@@ -2,13 +2,14 @@
 #
 #   Eligibility  read-only: release protections, then tag, main ancestry, runtime connection,
 #                versions and codes
-#   Signed build the release environment: waits for the owner's approval, then the only job
-#                with signing secrets; builds and checks the public APK
+#   Signed build the release environment, which admits only release tags: the only job with
+#                signing secrets; builds and checks the public APK
 #   Public start read-only: the signed APK reaches setup on a fresh emulator
 #   Publication  contents write, no signing secrets: a draft with notes and both assets,
 #                verified, then marked stable and latest
 #
-# None of the jobs gets Firebase configuration, a Jev key or an App Check debug token.
+# The owner-created tag is the approval: no reviewer pauses the run. None of the jobs gets
+# Firebase configuration, a Jev key or an App Check debug token.
 name: Release
 on:
   push:
@@ -46,8 +47,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # Before anything else: without the approval gate and tag protection, a tag alone
-      # could get the release signed.
+      # Before anything else: without tag protection and a tag-only environment, anyone who
+      # could push a tag could get the release signed.
       - name: Check release protections
         env:
           GITHUB_TOKEN: ${{ github.token }}

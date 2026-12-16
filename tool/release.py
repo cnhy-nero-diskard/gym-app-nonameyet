@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Checks and publishes Pawisdom's stable GitHub releases. See docs/release.md.
 
-  protections  The release environment must require a reviewer and deploy only from
-               release tags, and active tag rulesets must restrict creating, updating and
-               deleting the tag. Anything unreadable counts as missing.
+  protections  The release environment, which holds the signing secrets, must deploy only
+               from release tags, and active tag rulesets must restrict creating, updating
+               and deleting the tag. Anything unreadable counts as missing. No reviewer is
+               needed: the owner-created tag is the approval.
   check        A tag is eligible when it is a canonical vMAJOR.MINOR.PATCH tag whose commit
                is on main and includes the runtime Firebase connection, and when the
                commit's pubspec.yaml build number is above every published release's code
@@ -362,8 +363,9 @@ def ref_matches(pattern, ref):
 def protections(github, tag):
     """Problems that leave a release unprotected; empty when publication may proceed.
 
-    The release environment must require a reviewer and deploy only from tags matching
-    this one, and active tag rulesets must restrict creating, updating and deleting it.
+    The release environment must deploy only from tags matching this one, and active tag
+    rulesets must restrict creating, updating and deleting it. A required reviewer is
+    neither needed nor refused.
     """
     problems = []
     try:
@@ -383,13 +385,6 @@ def protections(github, tag):
 
 def environment_problems(github, environment, tag):
     problems = []
-    reviewers = [
-        rule
-        for rule in environment.get("protection_rules") or []
-        if rule.get("type") == "required_reviewers" and rule.get("reviewers")
-    ]
-    if not reviewers:
-        problems.append(f"the {ENVIRONMENT} environment requires no reviewer")
     policy = environment.get("deployment_branch_policy") or {}
     if not policy.get("custom_branch_policies"):
         problems.append(f"the {ENVIRONMENT} environment isn't limited to selected tags")
@@ -447,11 +442,11 @@ def command_protections(args):
             print(f"FAIL  {problem}")
         print("\nRelease protections are missing, so nothing is signed or published.")
         return 1
-    print(f"ok    the {ENVIRONMENT} environment requires a reviewer and allows only release tags")
+    print(f"ok    the {ENVIRONMENT} environment allows only release tags")
     print(f"ok    active tag rulesets restrict creating, updating and deleting {args.tag}")
     print(
-        "NOTE  verify ruleset bypass lists and the environment's reviewer and admin-bypass "
-        "settings in GitHub UI; this read-only check cannot confirm them"
+        "NOTE  verify the ruleset bypass lists in GitHub UI; this read-only check cannot "
+        "confirm them"
     )
     return 0
 

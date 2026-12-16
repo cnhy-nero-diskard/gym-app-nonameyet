@@ -67,7 +67,7 @@ void main() {
   }
 
   test(
-    'an approved run publishes the final filenames as latest stable',
+    'an eligible tag publishes the final filenames as latest stable',
     () async {
       final clone = repo.clone();
       // Eligibility: protections, then the tag.
@@ -87,7 +87,7 @@ void main() {
       final outputs = readOutputs(outputsFile);
       expect(outputs['apk'], 'pawisdom-0.2.0+6-public.apk');
 
-      // Signed build, after approval: the pair and its digest.
+      // Signed build, with no approval pause: the pair and its digest.
       final (assets, digest) = signedPair(outputs['apk']!);
 
       // Publication, from a fresh checkout of the verified commit.
@@ -122,19 +122,22 @@ void main() {
     },
   );
 
-  test('without the approval gate the run stops at eligibility', () async {
-    github.environments.clear();
-    final protected = await step([
-      'protections',
-      '--tag',
-      'v0.2.0',
-    ], repo.clone());
-    expect(protected.exitCode, 1);
-    expect(
-      protected.stdout,
-      contains("FAIL  the release environment doesn't exist"),
-    );
-    expect(github.writes, isEmpty);
-    expect(github.releases, isEmpty);
-  });
+  test(
+    'without the release environment the run stops at eligibility',
+    () async {
+      github.environments.clear();
+      final protected = await step([
+        'protections',
+        '--tag',
+        'v0.2.0',
+      ], repo.clone());
+      expect(protected.exitCode, 1);
+      expect(
+        protected.stdout,
+        contains("FAIL  the release environment doesn't exist"),
+      );
+      expect(github.writes, isEmpty);
+      expect(github.releases, isEmpty);
+    },
+  );
 }
