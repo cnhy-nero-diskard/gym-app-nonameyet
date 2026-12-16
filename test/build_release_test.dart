@@ -32,14 +32,29 @@ void main() {
   });
   tearDown(() => temp.deleteSync(recursive: true));
 
-  Future<ProcessResult> build(List<String> args) => Process.run(
+  Future<ProcessResult> build(List<String> args, {String? root}) => Process.run(
     'bash',
-    ['tool/build_release.sh', 'personal', ...args],
+    ['${root ?? '.'}/tool/build_release.sh', 'personal', ...args],
     environment: {
       'PAWISDOM_DEFINE_FILE': defines,
       'PATH': '$bin:${Platform.environment['PATH']}',
     },
   );
+
+  /// A copy of the script in its own root, with [version] in pubspec.yaml and
+  /// the current mark, so a test of pubspec's code doesn't depend on the
+  /// version this repository is at.
+  String sandbox(String version) {
+    final root = '${temp.path}/root';
+    Directory('$root/tool').createSync(recursive: true);
+    Directory('$root/android').createSync();
+    File('tool/build_release.sh').copySync('$root/tool/build_release.sh');
+    File('android/personal-high-water-mark')
+        .copySync('$root/android/personal-high-water-mark');
+    File('$root/pubspec.yaml')
+        .writeAsStringSync('name: pawisdom\nversion: $version\n');
+    return root;
+  }
 
   test('the mark covers every personal code issued so far', () {
     expect(readMark(), greaterThanOrEqualTo(3));
@@ -56,10 +71,16 @@ void main() {
   }
 
   test('refuses the pubspec code when no build number is given', () async {
-    final result = await build([]);
+    final result = await build([], root: sandbox('0.1.0+${readMark()}'));
     expect(result.exitCode, 1);
     expect(result.stderr, contains('at or below the personal high-water'));
     expect(result.stdout, isNot(contains('flutter build')));
+  });
+
+  test('builds with a pubspec code above the mark', () async {
+    final result = await build([], root: sandbox('0.2.0+${readMark() + 1}'));
+    expect(result.stdout, contains('flutter build apk --release'));
+    expect(result.exitCode, 7, reason: 'the stand-in flutter ran');
   });
 
   test('refuses an equal code given as --build-number=', () async {
