@@ -6,7 +6,7 @@ Pawisdom is bring-your-own-infrastructure. Each person runs it on their own Fire
 
 ## The release key
 
-Every release of `dev.diskard.pawisdom` must be signed with the same key. Android installs an update only when its signer matches the installed app's signer. The future in-app updater depends on that, and so does Android developer verification. Release builds never fall back to the debug key: without a complete signing configuration, `flutter build apk --release` stops with an error before it produces an APK.
+Every release of `dev.diskard.pawisdom` must be signed with the same key. Android installs an update only when its signer matches the installed app's signer. The in-app updater depends on that, and so does Android developer verification. Release builds never fall back to the debug key: without a complete signing configuration, `flutter build apk --release` stops with an error before it produces an APK.
 
 ### Create the key
 
@@ -333,8 +333,26 @@ A device that skipped the bridge reaches the migration gate in 0.2.0+6. It needs
 
 - **Personal builds** go straight to the owner's own devices, never through a release.
 - **Stable public releases** come only from the release workflow, from a release tag only the owner can create ([Stable releases](#stable-releases)). A public build carries no Firebase configuration: its users connect their own project at runtime ([#17](https://github.com/cnhy-nero-diskard/pawisdom/issues/17)).
-- **An in-app updater** comes next. It checks the package name, a higher version code, the `.sha256` asset and that the new APK's signer matches the installed app. Android also refuses an update from another signer. It needs `REQUEST_INSTALL_PACKAGES`.
+- **In-app updates** are optional and stable-only. Public builds check GitHub anonymously at launch at most once per rolling 24 hours, including failed attempts. Checks work before Firebase setup and sign-in. Personal and debug builds have no updater.
 - **Android developer verification.** Google is extending developer verification to all certified Android devices in 2027. It started on 2026-09-30 in Brazil, Indonesia, Singapore and Thailand. Once it applies, installing a directly downloaded APK needs the developer to be verified and `dev.diskard.pawisdom` to be registered with an APK signed by this key. `adb install` stays exempt. A free limited-distribution account covers a capped number of devices (reported as 20 or 50), and a Play Console account can register apps distributed outside Play. Register before it reaches your country; tracked in [#18](https://github.com/cnhy-nero-diskard/pawisdom/issues/18).
+
+### First installation and direct recovery
+
+1. If you are moving from a personal build, [complete the transition first](#move-a-personal-installation). Keep the existing installation and its data.
+2. Open [Pawisdom releases](https://github.com/cnhy-nero-diskard/pawisdom/releases) and choose the latest stable release. Download the matching `-public.apk` and `.apk.sha256` files. The first build with the updater needs a direct install.
+3. In the download directory, run `shasum -a 256 -c <apk-filename>.sha256` with the actual filename. From a trusted checkout, run `tool/check_apk.sh <path-to-apk> --public` to check the package and signing certificate too. Stop if either check fails.
+4. Open the APK on Android and confirm installation, allowing the browser or file manager as an install source if needed. With a connected test device you can use `adb install -r <path-to-apk>`. On a fresh install, [connect your project](../README.md#connect-the-app).
+
+If discovery or download fails, retry later from Settings or repeat these steps with a higher code signed by the same key. Do not uninstall to fix a package, version or signer error. Uninstalling clears device settings and unsynced work. If a published build is faulty, publish a fix with a higher code.
+
+### Update between workouts
+
+1. Finish logging, then open **Settings → Check for updates**. A manual check also shows skipped versions. Read the notes and tap **Download**, **Later** or **Skip this version**. The progress ring replaces Settings during download. Tap its × to cancel.
+2. Pawisdom checks the paired SHA-256, Android signature, sole signer, package, version name and higher build code. Failed downloads are discarded. After verification tap **Install**. If you started another workout, finish it first and use **Settings → Resume update**.
+3. If asked, tap **Open settings**, allow Pawisdom as an install source and return. Pawisdom uses `REQUEST_INSTALL_PACKAGES` and shares the verified APK through a temporary read grant. Confirm **Update** in Android. If you decline, resume from Settings when ready. After restarting the app, check again to download a fresh copy.
+4. Reopen Pawisdom. The app compares its installed code with the requested code and clears temporary update files on startup. You can revoke install-source access in Android settings.
+
+For a device rehearsal, use two sequential builds signed with the same test key on an isolated emulator and a demo project. Record the project, change the rest duration, and finish a distinctive workout on the first build. Follow the update flow above, including declining and retrying. Check the new code with `adb shell dumpsys package dev.diskard.pawisdom | grep versionCode`. Confirm the project and rest duration are unchanged and the workout opens in History. On a debuggable test fixture, verify `adb shell run-as dev.diskard.pawisdom ls cache/updates` shows no APK after restart. Keep fixtures private and separate from published builds.
 
 ## Firebase setup for a release build
 

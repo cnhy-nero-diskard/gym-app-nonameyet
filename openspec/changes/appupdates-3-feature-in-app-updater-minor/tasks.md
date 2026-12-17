@@ -14,4 +14,4 @@
 ## 3. Install through Android
 
 - [x] 3.1 Add scoped installer handoff and permission handling. Test denial, cancellation, return from settings, revalidation and a workout starting mid-download.
-- [ ] 3.2 Document first installation and recovery in docs/release.md. Follow the instructions on a device with two signed builds and verify retained project settings, workout access and temporary file cleanup.
+- [x] 3.2 Document first installation and recovery in docs/release.md. Follow the instructions on a device with two signed builds and verify retained project settings, workout access and temporary file cleanup.
