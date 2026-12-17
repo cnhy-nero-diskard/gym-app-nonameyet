@@ -209,7 +209,7 @@ python3 -I tool/release.py check --tag v0.2.0
 
 1. **Work out the version.** Run `git fetch origin`, then `python3 -I tool/release.py next --bump minor` (or `major`, `patch`). It prints the next version above `main`'s and every published version, with a code above `main`'s, every published code and the mark on `main`, for example `0.2.0+6`. Leave a gap in the code only if you know a repair build will need it.
 
-   Like `check` and `protections`, it reads the GitHub repository that `origin` points to. Set `GITHUB_REPOSITORY` to name another, and `GITHUB_TOKEN` to sign in; the public repository needs no token.
+   Like `check` and `protections`, it reads the GitHub repository that `origin` points to. Set `GITHUB_REPOSITORY` to name another, and `GITHUB_TOKEN` to sign in. For the public repository, `next` and `check` need no token; `protections` needs one with admin access, to read release immutability.
 2. **Set it in a pull request.** Set `version:` in `pubspec.yaml` to that value. Merge it like any other change, so the code is reviewed and on `main`, and let CI pass on `main`. Coordinate manual repair builds and other version-code reservations with releases: wait for any in-flight release to finish before raising the mark or allocating a code.
 3. **Start the release.** Check first, then tag:
 
@@ -235,7 +235,7 @@ Release tags decide what gets signed, so only the owner can create them and nobo
 
 The read-only preflight checks matching refs and rule types, but GitHub omits `bypass_actors` for callers without ruleset write access. Verify both bypass lists in this UI before the first release and after any ruleset change; a passing preflight does not prove who can bypass a rule.
 
-Also turn on **Release immutability** under Settings → General → **Releases**, if your repository offers it. Once a release is published, GitHub then refuses any change to its assets and tag. The workflow never replaces a published asset either way.
+Also turn on **Release immutability** under Settings → General → **Releases**. It is required: the script doesn't tag while the setting is off or can't be read. Once a release is published, GitHub then refuses any change to its assets and tag. Releases published before you turned it on stay mutable; the tag rulesets still protect their tags, and the workflow never replaces a published asset.
 
 ### Who can start a release
 
@@ -266,14 +266,14 @@ Do this once, before the first release tag. These are live repository settings, 
    printf pawisdom | gh secret set PAWISDOM_KEY_ALIAS --env release
    ```
 
-5. **Protect release tags** as described in [Tag protection](#tag-protection).
+5. **Protect release tags and turn on release immutability** as described in [Tag protection](#tag-protection).
 6. **Check the settings** from a clone:
 
    ```sh
-   python3 -I tool/release.py protections --tag v0.2.0
+   GITHUB_TOKEN="$(gh auth token)" python3 -I tool/release.py protections --tag v0.2.0
    ```
 
-   Every check line must start with `ok`; the final `NOTE` is a manual UI check, not a failed check. Eligibility has `contents: read` and `actions: read` for the environment and deployment-branch-policy APIs; it has no Actions write permission or signing secrets. The read-only token cannot inspect ruleset bypass lists; verify those in the Settings UI as described in [Tag protection](#tag-protection). The workflow runs the same check first and fails closed on any unreadable setting. A local probe does not prove the configured token can read the settings: on the first release, check that the Eligibility summary passes with the workflow token. If the repository becomes private and the token can't read them, the check fails closed.
+   Every check line must start with `ok`; the final `NOTE` is a manual UI check, not a failed check. Eligibility has `contents: read` and `actions: read` for the environment and deployment-branch-policy APIs; it has no Actions write permission or signing secrets. The read-only token cannot inspect ruleset bypass lists; verify those in the Settings UI as described in [Tag protection](#tag-protection). The workflow runs the same check first and fails closed on any unreadable setting except release immutability. Reading that needs admin access, which a workflow token can't have, so the workflow passes `--workflow-token` and only notes it. The check by `tool/release_tag.sh`, with your own access, is the binding one, so never push a release tag by hand. A local probe does not prove the configured token can read the settings: on the first release, check that the Eligibility summary passes with the workflow token. If the repository becomes private and the token can't read them, the check fails closed.
 
 ### The release workflow
 
@@ -281,7 +281,7 @@ Do this once, before the first release tag. These are live repository settings, 
 
 | Job | Access | What it does |
 |---|---|---|
-| Eligibility | Contents and Actions read | `tool/release.py protections`, then `tool/release.py check`. The Actions read permission lets it inspect the release environment and deployment tag policy. The job summary lists the tag, commit, version, code and APK name. |
+| Eligibility | Contents and Actions read | `tool/release.py protections`, then `tool/release.py check`. The Actions read permission lets it inspect the release environment and deployment tag policy. The job summary lists the tag, commit, version, code and APK name. It also has a `NOTE` that this token can't read release immutability: that is expected, because `tool/release_tag.sh` checked it before tagging. If the token does read the setting as off, the job fails. |
 | Signed build | Read; the `release` environment | Runs only for release tags. It is the only job with the signing secrets. `tool/sign_release.sh` restores the key under `$RUNNER_TEMP`, runs `tool/build_release.sh public`, removes the key on every exit and hands on only the APK and its `.sha256`, as a run artifact kept for one day, with the APK's SHA-256 as the job's digest. It uses no caches: a restored cache could change files the job runs next to the key. A Gradle network error, such as a rate limit from Maven Central, makes the build wait and run again instead. |
 | Public start | Read | `tool/smoke_public_apk.sh` on a new emulator. |
 | Publication | Contents write; no secrets | `tool/release.py publish`. It checks the tag and versions again, then checks that the pair matches the digest. It stages notes and both files in a draft and downloads them to verify them. Immediately before promotion, it refreshes `origin/main`, re-reads published releases, and reruns eligibility; a now-stale release stays a draft. It checks the tag once more, then marks the release stable and latest. |
