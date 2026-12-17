@@ -28,7 +28,8 @@ Run it from the repository root with full history, as the release workflow does:
   python3 -I tool/release.py next --bump minor [--output <file>]
   python3 -I tool/release.py publish --tag v0.2.0 --commit <sha> --digest <sha256> --assets <dir>
 
-It talks to the GitHub API at GITHUB_API_URL for GITHUB_REPOSITORY, with GITHUB_TOKEN if set.
+It talks to the GitHub API at GITHUB_API_URL for GITHUB_REPOSITORY, or else for the github.com
+repository origin points to, with GITHUB_TOKEN if set.
 check and next can read published releases from a JSON file of release objects (--releases).
 """
 
@@ -93,6 +94,19 @@ def git(*args):
 
 def git_ok(*args):
     return subprocess.run(["git", *args], capture_output=True).returncode == 0
+
+
+def origin_repository():
+    """owner/name from origin's github.com URL, or "" when it has none.
+
+    The URL is never printed: it can carry credentials.
+    """
+    try:
+        url = git("remote", "get-url", "origin")
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+    match = re.search(r"(?:^|//|@)github\.com[:/]+([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$", url)
+    return match.group(1) if match else ""
 
 
 def git_file(revision, path, what):
@@ -281,7 +295,7 @@ class GitHub:
 
     def __init__(self, api=None, repo=None, token=None):
         self.api = (api or os.environ.get("GITHUB_API_URL") or "https://api.github.com").rstrip("/")
-        self.repo = repo or os.environ.get("GITHUB_REPOSITORY", "")
+        self.repo = repo or os.environ.get("GITHUB_REPOSITORY") or origin_repository()
         self.token = os.environ.get("GITHUB_TOKEN", "") if token is None else token
         if not self._secure(self.api):
             raise ApiError(f"refusing a non-HTTPS GitHub API URL: {self.api}")
@@ -289,7 +303,10 @@ class GitHub:
         # api.github.com uploads through uploads.github.com; GitHub Enterprise uses one host.
         self.hosts = {host, re.sub(r"^api\.", "uploads.", host)}
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", self.repo):
-            raise ApiError("GITHUB_REPOSITORY must name the repository as owner/name")
+            raise ApiError(
+                "GITHUB_REPOSITORY must name the repository as owner/name "
+                "when origin isn't a github.com repository"
+            )
 
     @staticmethod
     def _secure(url):

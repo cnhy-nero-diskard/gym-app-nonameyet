@@ -208,6 +208,8 @@ python3 -I tool/release.py check --tag v0.2.0
 ### Prepare a release
 
 1. **Work out the version.** Run `git fetch origin`, then `python3 -I tool/release.py next --bump minor` (or `major`, `patch`). It prints the next version above `main`'s and every published version, with a code above `main`'s, every published code and the mark on `main`, for example `0.2.0+6`. Leave a gap in the code only if you know a repair build will need it.
+
+   Like `check` and `protections`, it reads the GitHub repository that `origin` points to. Set `GITHUB_REPOSITORY` to name another, and `GITHUB_TOKEN` to sign in; the public repository needs no token.
 2. **Set it in a pull request.** Set `version:` in `pubspec.yaml` to that value. Merge it like any other change, so the code is reviewed and on `main`, and let CI pass on `main`. Coordinate manual repair builds and other version-code reservations with releases: wait for any in-flight release to finish before raising the mark or allocating a code.
 3. **Start the release.** Check first, then tag:
 
@@ -268,7 +270,7 @@ Do this once, before the first release tag. These are live repository settings, 
 6. **Check the settings** from a clone:
 
    ```sh
-   GITHUB_REPOSITORY=cnhy-nero-diskard/pawisdom python3 -I tool/release.py protections --tag v0.2.0
+   python3 -I tool/release.py protections --tag v0.2.0
    ```
 
    Every check line must start with `ok`; the final `NOTE` is a manual UI check, not a failed check. Eligibility has `contents: read` and `actions: read` for the environment and deployment-branch-policy APIs; it has no Actions write permission or signing secrets. The read-only token cannot inspect ruleset bypass lists; verify those in the Settings UI as described in [Tag protection](#tag-protection). The workflow runs the same check first and fails closed on any unreadable setting. A local probe does not prove the configured token can read the settings: on the first release, check that the Eligibility summary passes with the workflow token. If the repository becomes private and the token can't read them, the check fails closed.
