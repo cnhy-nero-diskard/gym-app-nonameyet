@@ -4,11 +4,18 @@ import 'package:material_ui/material_ui.dart';
 
 import 'checks.dart';
 import 'download.dart';
+import 'installer.dart';
 import 'release.dart';
 
 class UpdateHost extends StatefulWidget {
-  const UpdateHost({super.key, required this.checks, required this.child});
+  const UpdateHost({
+    super.key,
+    required this.checks,
+    required this.child,
+    this.createDownload = Download.new,
+  });
   final Checks checks;
+  final Download Function(Release) createDownload;
   final Widget child;
 
   static UpdateState? of(BuildContext context) =>
@@ -24,6 +31,8 @@ class UpdateState extends State<UpdateHost> with WidgetsBindingObserver {
   Release? downloaded;
   int received = 0;
   int? total;
+  bool promptInstall = false;
+  bool installing = false;
   bool checking = false;
   Release? offer;
   String? message;
@@ -46,12 +55,23 @@ class UpdateState extends State<UpdateHost> with WidgetsBindingObserver {
     FocusManager.instance.addListener(refresh);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && available) {
-        unawaited(
-          updatesChannel.invokeMethod<void>('cleanup').catchError((_) {}),
-        );
-        check();
+        unawaited(startup());
       }
     });
+  }
+
+  Future<void> startup() async {
+    try {
+      if (await updatesChannel.invokeMethod<bool>('startup') == true &&
+          mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Pawisdom was updated.')));
+      }
+    } catch (_) {
+      // A cleanup error must not block discovery.
+    }
+    if (mounted) await check();
   }
 
   void refresh() {
@@ -74,6 +94,7 @@ class UpdateState extends State<UpdateHost> with WidgetsBindingObserver {
     manual |= requested;
     final waiting = widget.checks.check(manual: requested);
     if (checking) return;
+    promptInstall = false;
     checking = true;
     retry = false;
     message = null;
@@ -97,15 +118,64 @@ class UpdateState extends State<UpdateHost> with WidgetsBindingObserver {
     }
   }
 
-  Future<bool> verify(Release release) async =>
-      await updatesChannel.invokeMethod<bool>('verify', {
-        'version': release.version,
-        'code': release.code,
-      }) ==
-      true;
+  Future<void> resumeInstall() async {
+    final release = downloaded;
+    if (release == null || installing) return;
+    installing = true;
+    refresh();
+    String? notice;
+    try {
+      final outcome = await install(
+        release,
+        safe: () => mounted && safe && ModalRoute.isCurrentOf(context) == true,
+        explain: () async =>
+            await showDialog<bool>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: const Text('Allow Pawisdom to install updates?'),
+                content: const Text(
+                  'In Android settings, allow installs from this source. Android will still ask you to confirm the update.',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: const Text('Open settings'),
+                  ),
+                ],
+              ),
+            ) ==
+            true,
+      );
+      switch (outcome) {
+        case InstallOutcome.invalid:
+          downloaded = null;
+          notice = 'Update verification failed. Check for updates to retry.';
+        case InstallOutcome.deferred:
+          notice = 'Resume the update from Settings after logging.';
+        case InstallOutcome.denied:
+          notice = 'Install permission was not granted. Retry from Settings.';
+        case InstallOutcome.returned:
+          break;
+      }
+    } catch (_) {
+      notice = 'Could not open the installer. Retry from Settings.';
+    } finally {
+      installing = false;
+      refresh();
+    }
+    if (mounted && notice != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(notice)));
+    }
+  }
 
   Future<void> download(Release release) async {
-    final job = Download(release);
+    final job = widget.createDownload(release);
+    downloaded = null;
     transfer = job;
     received = 0;
     total = null;
@@ -120,6 +190,7 @@ class UpdateState extends State<UpdateHost> with WidgetsBindingObserver {
         throw const FormatException();
       }
       downloaded = release;
+      promptInstall = true;
       message = 'Pawisdom ${release.version} downloaded and verified.';
     } catch (_) {
       await updatesChannel.invokeMethod<void>('cleanup').catchError((_) {});
@@ -142,7 +213,9 @@ class UpdateState extends State<UpdateHost> with WidgetsBindingObserver {
     }
     final release = offer;
     final info = message;
+    final ready = promptInstall;
     if (release == null && info == null) return;
+    promptInstall = false;
     showing = true;
     offer = null;
     message = null;
@@ -171,6 +244,11 @@ class UpdateState extends State<UpdateHost> with WidgetsBindingObserver {
               onPressed: () => Navigator.pop(context, 'download'),
               child: const Text('Download'),
             ),
+          if (ready)
+            FilledButton(
+              onPressed: () => Navigator.pop(context, 'install'),
+              child: const Text('Install'),
+            ),
           if (retry)
             FilledButton(
               onPressed: () => Navigator.pop(context, 'retry'),
@@ -181,6 +259,7 @@ class UpdateState extends State<UpdateHost> with WidgetsBindingObserver {
     );
     if (!mounted) return;
     showing = false;
+    if (action == 'install') await resumeInstall();
     if (action == 'download') await download(release!);
     if (action == 'retry') await check(requested: true);
     if (action == 'skip') {
@@ -227,16 +306,35 @@ class UpdateSettings extends StatelessWidget {
             onPressed: job.cancel,
           );
         }
+        if (host.installing) {
+          return const Center(
+            widthFactor: 1,
+            child: SizedBox.square(
+              dimension: 24,
+              child: CircularProgressIndicator(),
+            ),
+          );
+        }
         return PopupMenuButton<String>(
           tooltip: 'Settings',
           icon: const Icon(Icons.settings_outlined),
           itemBuilder: (_) => [
+            if (host.downloaded != null)
+              const PopupMenuItem(
+                value: 'install',
+                child: Text('Resume update'),
+              ),
             const PopupMenuItem(
               value: 'check',
               child: Text('Check for updates'),
             ),
           ],
-          onSelected: (_) {
+          onSelected: (action) {
+            FocusManager.instance.primaryFocus?.unfocus();
+            if (action == 'install') {
+              host.resumeInstall();
+              return;
+            }
             host.check(requested: true);
             if (!host.safe) {
               ScaffoldMessenger.of(context).showSnackBar(

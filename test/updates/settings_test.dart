@@ -1,8 +1,20 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:pawisdom/updates/download.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pawisdom/updates/checks.dart';
 import 'package:pawisdom/updates/settings.dart';
 import 'package:pawisdom/updates/release.dart';
+
+class _Transfer extends Download {
+  _Transfer(super.release);
+  final finish = Completer<File>();
+  @override
+  Future<File> fetch(void Function(int, int?) progress, {File? target}) =>
+      finish.future;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -25,6 +37,7 @@ void main() {
     now = DateTime.utc(2026);
     prefs = {'installed': 8, 'attempt': 0, 'skip': 0};
     messenger.setMockMethodCallHandler(updatesChannel, (call) async {
+      if (call.method == 'startup') return false;
       if (call.method == 'state') return prefs;
       prefs[call.method] = call.arguments;
       return null;
@@ -61,6 +74,7 @@ void main() {
     WidgetTester tester, {
     bool busy = false,
     bool edit = false,
+    Download Function(Release) create = Download.new,
   }) async {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     final key = GlobalKey<UpdateState>();
@@ -68,6 +82,7 @@ void main() {
       MaterialApp(
         home: UpdateHost(
           key: key,
+          createDownload: create,
           checks: checks(),
           child: Scaffold(
             appBar: AppBar(actions: const [UpdateSettings()]),
@@ -121,4 +136,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(notes, findsOneWidget);
   });
+
+  testWidgets(
+    'workout beginning during download defers installation until explicit resume',
+    (tester) async {
+      late _Transfer job;
+      final state = await launch(tester, create: (r) => job = _Transfer(r));
+      final actions = <String>[];
+      messenger.setMockMethodCallHandler(updatesChannel, (call) async {
+        actions.add(call.method);
+        return call.method == 'install' ? null : true;
+      });
+      await tester.tap(find.text('Download'));
+      await tester.pump(const Duration(milliseconds: 500));
+      state.workout = () => true;
+      job.finish.complete(File('fixture'));
+      await tester.pumpAndSettle();
+      expect(actions, ['verify']);
+      expect(find.text('Install'), findsNothing);
+      state.workout = () => false;
+      state.refresh();
+      await tester.pumpAndSettle();
+      expect(actions, ['verify']);
+      await tester.tap(find.text('Install'));
+      await tester.pumpAndSettle();
+      expect(actions, ['verify', 'allowed', 'verify', 'install']);
+    },
+  );
 }

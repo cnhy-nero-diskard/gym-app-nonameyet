@@ -263,7 +263,7 @@ class _LiveNoteState extends State<LiveNote> {
       !ready ||
       pending ||
       problem != null ||
-      note.text.isNotEmpty ||
+      note.text.trim().isNotEmpty ||
       items.isNotEmpty ||
       observations.isNotEmpty ||
       resting ||
@@ -381,6 +381,7 @@ class _LiveNoteState extends State<LiveNote> {
   }
 
   void finish() {
+    FocusManager.instance.primaryFocus?.unfocus();
     final activities = manualActivities(
       note.text,
       usualWarmup: rules['warmupMinutes'],
