@@ -2,7 +2,7 @@
 
 ## 1. Discover stable releases
 
-- [ ] 1.1 Add a GitHub release reader and version comparison. Test paired assets, numeric ordering, drafts, prereleases, malformed responses, offline and rate limits with fixtures.
+- [x] 1.1 Add a GitHub release reader and version comparison. Test paired assets, numeric ordering, drafts, prereleases, malformed responses, offline and rate limits with fixtures.
 - [ ] 1.2 Add the startup coordinator and Settings action outside the account gate. Test 24-hour boundaries, concurrent calls, manual overrides and private build exclusion with a fake clock.
 - [ ] 1.3 Present notes, Later and Skip. Widget-test persistence, manual rediscovery and deferral during workouts and unsaved edits. Document stable-only behavior in README.
 
