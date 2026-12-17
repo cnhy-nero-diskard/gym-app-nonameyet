@@ -84,8 +84,12 @@ class Connecting extends StatelessWidget {
       future: connection,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return const Scaffold(
-            body: SafeArea(
+          return Scaffold(
+            appBar: AppBar(
+              title: const Text('Pawisdom'),
+              actions: const [UpdateSettings()],
+            ),
+            body: const SafeArea(
               child: Center(
                 child: Text(
                   'Firebase configuration is unavailable. Check the project settings for this build.',
@@ -95,8 +99,12 @@ class Connecting extends StatelessWidget {
           );
         }
         if (snapshot.connectionState != ConnectionState.done) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
+          return Scaffold(
+            appBar: AppBar(
+              title: const Text('Pawisdom'),
+              actions: const [UpdateSettings()],
+            ),
+            body: const Center(child: CircularProgressIndicator()),
           );
         }
         return const AuthGate();
@@ -107,7 +115,9 @@ class Connecting extends StatelessWidget {
 
 /// Journal sign-in is separate from setup: each project has its own accounts.
 class AuthGate extends StatelessWidget {
-  const AuthGate({super.key});
+  const AuthGate({super.key, this.authState});
+
+  final Stream<User?>? authState;
 
   @override
   Widget build(BuildContext context) {
@@ -119,11 +129,15 @@ class AuthGate extends StatelessWidget {
     }
     final generation = session?.generation;
     return StreamBuilder<User?>(
-      stream: services.auth.authStateChanges(),
+      stream: authState ?? services.auth.authStateChanges(),
       builder: (context, auth) {
         if (auth.connectionState == ConnectionState.waiting) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
+          return Scaffold(
+            appBar: AppBar(
+              title: const Text('Pawisdom'),
+              actions: const [UpdateSettings()],
+            ),
+            body: const Center(child: CircularProgressIndicator()),
           );
         }
         final user = auth.data;

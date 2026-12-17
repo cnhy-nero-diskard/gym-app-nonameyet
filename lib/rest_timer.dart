@@ -4,18 +4,26 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+enum RestStatus { unknown, running, idle, unavailable }
+
+bool restBlocksUpdates(RestStatus status) => status != RestStatus.idle;
+
 class RestTimer extends StatefulWidget {
   const RestTimer({
     super.key,
     required this.owner,
     required this.session,
     required this.onStart,
-    this.onRunning,
+    this.onStatus,
+    this.now = _now,
   });
   final String owner;
   final String session;
   final VoidCallback onStart;
-  final ValueChanged<bool>? onRunning;
+  final ValueChanged<RestStatus>? onStatus;
+  final int Function() now;
+
+  static int _now() => DateTime.now().millisecondsSinceEpoch;
 
   static const channel = MethodChannel('fitness_journal/rest');
   static Future<void> clear(String owner, String session) => channel
@@ -34,6 +42,7 @@ class _RestTimerState extends State<RestTimer> with WidgetsBindingObserver {
   bool exact = true;
   bool ready = false;
   String? problem;
+  int request = 0;
 
   @override
   void initState() {
@@ -54,19 +63,23 @@ class _RestTimerState extends State<RestTimer> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  int get now => DateTime.now().millisecondsSinceEpoch;
+  int get now => widget.now();
   int get remaining => math.max(0, ((deadline - now) / 1000).ceil());
 
   Future<void> call(
     String command, [
     Map<String, dynamic> args = const {},
   ]) async {
+    final current = ++request;
+    ticker?.cancel();
+    widget.onStatus?.call(RestStatus.unknown);
     try {
       final data = await RestTimer.channel.invokeMapMethod<String, dynamic>(
         command,
         {'owner': widget.owner, 'session': widget.session, ...args},
       );
-      if (!mounted || data == null) return;
+      if (!mounted || current != request) return;
+      if (data == null) throw StateError('Rest timer returned no status');
       setState(() {
         seconds = data['seconds'];
         deadline = data['deadline'];
@@ -75,19 +88,29 @@ class _RestTimerState extends State<RestTimer> with WidgetsBindingObserver {
         ready = true;
         problem = null;
       });
-      ticker?.cancel();
-      widget.onRunning?.call(remaining > 0);
-      if (remaining > 0) {
+      final status = remaining > 0 ? RestStatus.running : RestStatus.idle;
+      widget.onStatus?.call(status);
+      if (status == RestStatus.running) {
         ticker = Timer.periodic(const Duration(milliseconds: 250), (timer) {
+          if (current != request) {
+            timer.cancel();
+            return;
+          }
           if (remaining == 0) {
             timer.cancel();
-            widget.onRunning?.call(false);
+            widget.onStatus?.call(RestStatus.idle);
           }
           if (mounted) setState(() {});
         });
       }
-    } on PlatformException catch (e) {
-      if (mounted) setState(() => problem = e.message);
+    } catch (error) {
+      if (!mounted || current != request) return;
+      setState(
+        () => problem = error is PlatformException
+            ? error.message ?? error.code
+            : error.toString(),
+      );
+      widget.onStatus?.call(RestStatus.unavailable);
     }
   }
 
@@ -149,7 +172,6 @@ class _RestTimerState extends State<RestTimer> with WidgetsBindingObserver {
             OutlinedButton.icon(
               onPressed: ready
                   ? () {
-                      widget.onRunning?.call(true);
                       widget.onStart();
                       call('schedule', {'deadline': now + seconds * 1000});
                     }
@@ -173,6 +195,11 @@ class _RestTimerState extends State<RestTimer> with WidgetsBindingObserver {
             ),
           ),
         if (problem != null) Text(problem!),
+        if (problem != null)
+          TextButton(
+            onPressed: () => call('read'),
+            child: const Text('Retry rest timer'),
+          ),
       ],
     );
   }

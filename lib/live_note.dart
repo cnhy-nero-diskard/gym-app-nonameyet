@@ -226,7 +226,11 @@ class _LiveNoteState extends State<LiveNote> {
           if (!mounted) return;
           final data = doc.data();
           if (!editing && data != null) {
-            sessionId = data['id'];
+            final restoredSession = data['id'] as String;
+            if (sessionId != restoredSession) {
+              sessionId = restoredSession;
+              restStatus = RestStatus.unknown;
+            }
             items = List<Json>.from(data['items'] ?? []);
             activeId = data['activeId'];
             busy = List<String>.from(data['busy'] ?? []);
@@ -266,10 +270,10 @@ class _LiveNoteState extends State<LiveNote> {
       note.text.trim().isNotEmpty ||
       items.isNotEmpty ||
       observations.isNotEmpty ||
-      resting ||
+      restBlocksUpdates(restStatus) ||
       saving;
 
-  bool resting = false;
+  RestStatus restStatus = RestStatus.unknown;
   bool saving = false;
   @override
   void didChangeDependencies() {
@@ -406,7 +410,7 @@ class _LiveNoteState extends State<LiveNote> {
       'original': note.text,
     };
     saving = true;
-    resting = false;
+    restStatus = RestStatus.unknown;
     final finishedRef = widget.store.sessions.doc(sessionId);
     final previous = note.text;
     final previousId = sessionId;
@@ -541,8 +545,8 @@ class _LiveNoteState extends State<LiveNote> {
             owner: widget.store.localKey,
             session: sessionId,
             onStart: startRest,
-            onRunning: (value) {
-              resting = value;
+            onStatus: (value) {
+              restStatus = value;
               updates?.refresh();
             },
           ),

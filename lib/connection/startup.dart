@@ -280,8 +280,12 @@ class _StartupState extends State<Startup> {
   @override
   Widget build(BuildContext context) {
     return switch (stage) {
-      _Stage.loading || _Stage.connecting => const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
+      _Stage.loading || _Stage.connecting => Scaffold(
+        appBar: AppBar(
+          title: const Text('Pawisdom'),
+          actions: const [UpdateSettings()],
+        ),
+        body: const Center(child: CircularProgressIndicator()),
       ),
       _Stage.setup => Setup(
         pickFile: widget.pickFile,

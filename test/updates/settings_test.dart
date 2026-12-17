@@ -23,19 +23,21 @@ void main() {
   late Map<String, int> prefs;
   late DateTime now;
   late int calls;
+  late Future<Release?> Function(int) reader;
   Checks checks({bool enabled = true}) => Checks(
     enabled: enabled,
     now: () => now,
-    reader: (code) async {
+    reader: (code) {
       calls++;
       expect(code, 8);
-      return const Release('1.2.3', 9, '**plain notes**');
+      return reader(code);
     },
   );
   setUp(() {
     calls = 0;
     now = DateTime.utc(2026);
     prefs = {'installed': 8, 'attempt': 0, 'skip': 0};
+    reader = (_) async => const Release('1.2.3', 9, '**plain notes**');
     messenger.setMockMethodCallHandler(updatesChannel, (call) async {
       if (call.method == 'startup') return false;
       if (call.method == 'state') return prefs;
@@ -135,6 +137,125 @@ void main() {
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
     expect(notes, findsOneWidget);
+  });
+
+  testWidgets(
+    'a manual check supersedes a queued offer and cancellation owns cleanup',
+    (tester) async {
+      const release = Release('1.2.3', 9, '**plain notes**');
+      final manual = Completer<Release?>();
+      reader = (code) => calls == 1 ? Future.value(release) : manual.future;
+      final jobs = <_Transfer>[];
+      final state = await launch(
+        tester,
+        busy: true,
+        create: (r) {
+          final job = _Transfer(r);
+          jobs.add(job);
+          return job;
+        },
+      );
+      expect(calls, 1);
+      expect(notes, findsNothing);
+
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Check for updates'));
+      await tester.pump();
+      expect(state.checking, isTrue);
+
+      state.workout = () => false;
+      state.refresh();
+      await tester.pump();
+      expect(
+        notes,
+        findsNothing,
+        reason: 'the old queued offer was invalidated',
+      );
+
+      manual.complete(release);
+      await tester.pumpAndSettle();
+      expect(notes, findsOneWidget);
+      await tester.tap(find.text('Download'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(jobs, hasLength(1));
+      expect(state.transfer, same(jobs.single));
+      expect(notes, findsNothing, reason: 'no second update prompt is shown');
+
+      final actions = <String>[];
+      messenger.setMockMethodCallHandler(updatesChannel, (call) async {
+        actions.add(call.method);
+        if (call.method == 'state') return prefs;
+        if (call.method == 'verify') return true;
+        return null;
+      });
+      await state.check(requested: true);
+      await state.download(release);
+      expect(calls, 2, reason: 'checks are ignored during a transfer');
+      expect(jobs, hasLength(1));
+      expect(actions, isEmpty, reason: 'no second operation touched the APK');
+
+      await tester.tap(find.byTooltip('Cancel download (0 KB)'));
+      jobs.single.finish.complete(File('fixture'));
+      await tester.pumpAndSettle();
+      expect(state.transfer, isNull);
+      expect(actions, ['cleanup']);
+      expect(find.textContaining('Download failed'), findsNothing);
+      expect(notes, findsNothing);
+    },
+  );
+
+  testWidgets('manual discovery cannot race a retained APK install', (
+    tester,
+  ) async {
+    const release = Release('1.2.3', 9, '**plain notes**');
+    const next = Release('1.2.4', 10, 'next notes');
+    final manual = Completer<Release?>();
+    reader = (code) => calls == 1 ? Future.value(release) : manual.future;
+    late _Transfer job;
+    final state = await launch(tester, create: (r) => job = _Transfer(r));
+    final actions = <String>[];
+    messenger.setMockMethodCallHandler(updatesChannel, (call) async {
+      actions.add(call.method);
+      if (call.method == 'state') return prefs;
+      if (call.method == 'verify') return true;
+      if (call.method == 'allowed') return true;
+      return null;
+    });
+
+    await tester.tap(find.text('Download'));
+    await tester.pump();
+    job.finish.complete(File('fixture'));
+    await tester.pumpAndSettle();
+    expect(state.downloaded, same(release));
+    expect(
+      find.text('Pawisdom 1.2.3 downloaded and verified.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Check for updates'));
+    await tester.pump();
+    expect(state.checking, isTrue);
+    await state.resumeInstall();
+    expect(state.installing, isFalse);
+    expect(actions, ['verify', 'state']);
+
+    manual.complete(next);
+    await tester.pumpAndSettle();
+    expect(find.text('next notes'), findsOneWidget);
+    await tester.tap(find.text('Later'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Resume update'));
+    await tester.pumpAndSettle();
+    expect(actions, ['verify', 'state', 'allowed', 'verify', 'install']);
   });
 
   testWidgets(

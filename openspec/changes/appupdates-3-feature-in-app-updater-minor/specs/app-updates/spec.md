@@ -21,6 +21,10 @@ Public builds SHALL check the official GitHub repository on launch at most once 
 - **WHEN** discovery fails or is rate limited
 - **THEN** startup and logging continue, and manual checks explain the failure and offer retry
 
+#### Scenario: Firebase is still starting
+- **WHEN** the connection or first auth event is still pending
+- **THEN** Settings remains available and a manual check can show release notes
+
 ### Requirement: User control
 Pawisdom SHALL show version, notes and actions to download, defer or skip. It SHALL require explicit download consent and defer prompts and installation during active workouts.
 
@@ -32,6 +36,24 @@ Pawisdom SHALL show version, notes and actions to download, defer or skip. It SH
 #### Scenario: Workout starts during download
 - **WHEN** a download completes during a workout
 - **THEN** installation waits until the workout ends and the user resumes the update
+
+### Requirement: Coordinated updater operations
+Pawisdom SHALL coordinate discovery, prompting, transfer, verification and installation so conflicting operations cannot use or clean up the same APK. A new check SHALL invalidate any queued offer.
+
+#### Scenario: Discovery overlaps a transfer or retained install
+- **WHEN** a check, download or install is requested while another updater operation is active
+- **THEN** no conflicting prompt, transfer or installer action starts, and stale completion cannot clear the active APK or verified state
+
+### Requirement: Rest timer safety
+A session's rest status SHALL begin unknown and remain unsafe until an authoritative native read confirms idle. Unknown or failed reads SHALL keep prompts and handoff deferred and provide retry.
+
+#### Scenario: Restored rest-only session
+- **WHEN** an empty draft is restored while the native rest timer is still running
+- **THEN** prompts and installation wait until an authoritative read reports the timer idle
+
+#### Scenario: Rest status cannot be read
+- **WHEN** the native rest read fails
+- **THEN** prompts and installation remain deferred and the user can retry the read
 
 ### Requirement: Verified Android handoff
 Pawisdom SHALL show download progress and cancellation, verify SHA-256 against the corresponding asset, package identity, higher version code and matching installed signer, and require Android installation confirmation.

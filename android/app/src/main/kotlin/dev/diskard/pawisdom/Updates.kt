@@ -17,6 +17,8 @@ class Updates(private val activity: MainActivity) : MethodChannel.MethodCallHand
     private val preferences by lazy { activity.getSharedPreferences("updates", 0) }
 
     private var verifiedCode: Int? = null
+    private var verifiedGeneration: Long? = null
+    private var generation = 0L
     private var pending: MethodChannel.Result? = null
     private fun allowed() = Build.VERSION.SDK_INT < 26 || activity.packageManager.canRequestPackageInstalls()
 
@@ -39,8 +41,10 @@ class Updates(private val activity: MainActivity) : MethodChannel.MethodCallHand
                 Uri.parse("package:${activity.packageName}")))
         } else {
             check(allowed())
+            check(verifiedGeneration == generation)
             val code = checkNotNull(verifiedCode)
             verifiedCode = null
+            verifiedGeneration = null
             val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.updates", archive)
             val intent = Intent(Intent.ACTION_INSTALL_PACKAGE, uri)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -58,33 +62,50 @@ class Updates(private val activity: MainActivity) : MethodChannel.MethodCallHand
                 "permission" -> launch(result, settings = true)
                 "install" -> launch(result, settings = false)
                 "startup" -> {
+                    generation++
+                    verifiedCode = null
+                    verifiedGeneration = null
                     val expected = preferences.getInt("expected", 0)
                     directory.deleteRecursively()
                     preferences.edit().remove("expected").apply()
                     result.success(expected > 0 && expected == BuildConfig.VERSION_CODE)
                 }
                 "verify" -> {
+                    val verification = ++generation
                     verifiedCode = null
+                    verifiedGeneration = null
                     val version = requireNotNull(call.argument<String>("version"))
                     val code = requireNotNull(call.argument<Int>("code"))
                     Thread {
                         val verified = runCatching {
                             verifyUpdate(activity.packageManager, archive, version, code)
                         }.isSuccess
-                        if (!verified) archive.delete()
                         activity.runOnUiThread {
-                            if (verified) verifiedCode = code
-                            result.success(verified)
+                            if (verification != generation) {
+                                result.success(false)
+                            } else {
+                                if (verified) {
+                                    verifiedCode = code
+                                    verifiedGeneration = verification
+                                } else {
+                                    archive.delete()
+                                }
+                                result.success(verified)
+                            }
                         }
                     }.start()
                 }
                 "cleanup" -> {
+                    generation++
                     verifiedCode = null
+                    verifiedGeneration = null
                     directory.deleteRecursively()
                     result.success(null)
                 }
                 "target" -> {
+                    generation++
                     verifiedCode = null
+                    verifiedGeneration = null
                     directory.mkdirs()
                     result.success(archive.absolutePath)
                 }

@@ -39,6 +39,7 @@ class UpdateState extends State<UpdateHost> with WidgetsBindingObserver {
   bool retry = false;
   bool manual = false;
   bool showing = false;
+  int checkVersion = 0;
 
   bool get available => widget.checks.enabled;
   bool get safe =>
@@ -91,16 +92,28 @@ class UpdateState extends State<UpdateHost> with WidgetsBindingObserver {
   }
 
   Future<void> check({bool requested = false}) async {
-    manual |= requested;
-    final waiting = widget.checks.check(manual: requested);
-    if (checking) return;
+    if (transfer != null || installing) return;
+    if (checking) {
+      if (requested) {
+        manual = true;
+        unawaited(
+          widget.checks
+              .check(manual: true)
+              .then<void>((_) {}, onError: (Object _) {}),
+        );
+      }
+      return;
+    }
+    checkVersion++;
+    offer = null;
     promptInstall = false;
     checking = true;
+    manual = requested;
     retry = false;
     message = null;
     refresh();
     try {
-      offer = await waiting;
+      offer = await widget.checks.check(manual: requested);
       if (manual && offer == null) {
         message = 'No newer stable version is available.';
       }
@@ -120,7 +133,7 @@ class UpdateState extends State<UpdateHost> with WidgetsBindingObserver {
 
   Future<void> resumeInstall() async {
     final release = downloaded;
-    if (release == null || installing) return;
+    if (release == null || checking || transfer != null || installing) return;
     installing = true;
     refresh();
     String? notice;
@@ -174,6 +187,7 @@ class UpdateState extends State<UpdateHost> with WidgetsBindingObserver {
   }
 
   Future<void> download(Release release) async {
+    if (checking || transfer != null || installing) return;
     final job = widget.createDownload(release);
     downloaded = null;
     transfer = job;
@@ -186,31 +200,38 @@ class UpdateState extends State<UpdateHost> with WidgetsBindingObserver {
         total = size;
         refresh();
       });
-      if (!await verify(release) || job.cancelled) {
+      if (job.cancelled || !await verify(release) || job.cancelled) {
         throw const FormatException();
       }
+      if (!mounted || !identical(transfer, job)) return;
       downloaded = release;
       promptInstall = true;
       message = 'Pawisdom ${release.version} downloaded and verified.';
     } catch (_) {
-      await updatesChannel.invokeMethod<void>('cleanup').catchError((_) {});
-      if (!job.cancelled) {
-        message = 'Download failed or the update could not be verified. Check for updates to try again.';
-        retry = true;
+      if (identical(transfer, job)) {
+        await updatesChannel.invokeMethod<void>('cleanup').catchError((_) {});
+        if (mounted && !job.cancelled) {
+          message = 'Download failed or the update could not be verified. Check for updates to try again.';
+          retry = true;
+        }
       }
     } finally {
-      transfer = null;
+      if (identical(transfer, job)) transfer = null;
       refresh();
     }
   }
 
   Future<void> present(BuildContext origin) async {
     if (showing ||
+        checking ||
+        transfer != null ||
+        installing ||
         !safe ||
         !origin.mounted ||
         ModalRoute.of(origin)?.isCurrent != true) {
       return;
     }
+    final version = checkVersion;
     final release = offer;
     final info = message;
     final ready = promptInstall;
@@ -259,6 +280,10 @@ class UpdateState extends State<UpdateHost> with WidgetsBindingObserver {
     );
     if (!mounted) return;
     showing = false;
+    if (version != checkVersion) {
+      refresh();
+      return;
+    }
     if (action == 'install') await resumeInstall();
     if (action == 'download') await download(release!);
     if (action == 'retry') await check(requested: true);
@@ -306,7 +331,7 @@ class UpdateSettings extends StatelessWidget {
             onPressed: job.cancel,
           );
         }
-        if (host.installing) {
+        if (host.checking || host.installing) {
           return const Center(
             widthFactor: 1,
             child: SizedBox.square(
