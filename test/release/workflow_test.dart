@@ -197,6 +197,19 @@ void main() {
       );
     });
 
+    test('the protections check runs in workflow-token mode', () {
+      final step = stepsOf(jobs['eligibility'])
+          .singleWhere((step) => step['name'] == 'Check release protections');
+      final command = '${step['run']}'.replaceAll(RegExp(r'\\\n\s*'), '');
+      expect(
+        command,
+        startsWith(
+          r'python3 -I tool/release.py protections --tag "$TAG" '
+          '--workflow-token |',
+        ),
+      );
+    });
+
     test('pins every action to a commit and keeps no credentials', () {
       for (final MapEntry(key: id, value: job) in jobs.entries) {
         for (final step in stepsOf(job)) {
