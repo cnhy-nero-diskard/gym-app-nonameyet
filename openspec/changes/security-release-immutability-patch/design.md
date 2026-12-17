@@ -55,7 +55,7 @@ It checks the release environment and the tag rulesets, and it treats anything i
 ## Risks / Trade-offs
 
 - [A tag pushed without `tool/release_tag.sh` skips the binding check, so the workflow only notes it.] → Only the owner can create release tags, and the runbook and the merge-pr skill release only through the script.
-- [GitHub changes the endpoint's status codes.] → Every non-`200` answer is unreadable: it fails in strict mode and is noted in workflow mode, so a change can't make the check pass wrongly.
+- [GitHub changes the endpoint's status codes.] → Only a `200` with `enabled: true` passes. Every other answer fails in strict mode. Workflow mode notes only `401`, `403` and `404`, and any other answer fails there too.
 - [The workflow token gains read access one day.] → The workflow then enforces the setting too: a readable `enabled: false` fails in either mode.
 - [Releases from before 2026-12-17, such as v0.2.1, stay mutable.] → They are protected by the immutable-tag ruleset and the never-edit policy, as before.
 

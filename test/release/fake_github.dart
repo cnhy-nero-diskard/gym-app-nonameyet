@@ -85,9 +85,18 @@ class FakeGitHub {
   /// Rulesets as GET /rulesets/{id} returns them.
   final rulesets = <Map<String, Object?>>[];
 
+  /// What GET /immutable-releases returns.
+  Object? immutableReleases = {'enabled': false, 'enforced_by_owner': false};
+
+  /// The status GET /immutable-releases refuses with, as for a token without
+  /// admin access; null answers with [immutableReleases].
+  int? immutableReleasesRefusal;
+
   /// The protections docs/release.md describes: a release environment for
-  /// release tags with no required reviewer, and two active tag rulesets.
+  /// release tags with no required reviewer, two active tag rulesets, and
+  /// release immutability.
   void protect() {
+    immutableReleases = {'enabled': true, 'enforced_by_owner': false};
     environments['release'] = {
       'name': 'release',
       'protection_rules': [
@@ -430,6 +439,11 @@ class FakeGitHub {
                 'total_count': policies.length,
                 'branch_policies': policies,
               });
+      case 'GET' when route == '/immutable-releases':
+        final refusal = immutableReleasesRefusal;
+        return refusal == null
+            ? send(200, immutableReleases)
+            : send(refusal, {'message': 'refused with $refusal'});
       case 'GET' when route == '/rulesets':
         return send(200, [
           for (final ruleset in rulesets)
