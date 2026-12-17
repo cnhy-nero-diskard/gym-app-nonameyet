@@ -11,6 +11,10 @@
 # Signing comes from android/key.properties or PAWISDOM_KEY_PROPERTIES, and the check expects
 # android/release-certificate.sha256 (or PAWISDOM_RELEASE_CERT). See docs/release.md.
 #
+# When Gradle can't download from the network, such as a 429 from Maven Central, the build waits
+# and runs again. PAWISDOM_NETWORK_RETRY_WAITS lists the seconds to wait before each further
+# attempt: "120 300" by default, empty for none.
+#
 # Usage: tool/build_release.sh personal|public [flutter build args...]
 set -euo pipefail
 
@@ -77,14 +81,41 @@ case "$mode" in
     check=(--public)
     ;;
   *)
-    sed -n '2,13p' "$0" >&2
+    sed -n '2,18p' "$0" >&2
     exit 2
     ;;
 esac
 
+# Flutter retries a Gradle network error once, after 100 ms. A rate limit from Maven Central
+# outlasts that, so wait longer and build again, and only for a network error.
+waits="${PAWISDOM_NETWORK_RETRY_WAITS-120 300}"
+if [[ ! "$waits" =~ ^[[:space:]]*([0-9]+[[:space:]]*)*$ ]]; then
+  echo "PAWISDOM_NETWORK_RETRY_WAITS must list whole seconds, such as \"120 300\"." >&2
+  exit 2
+fi
+read -r -a waits <<< "$waits" || true
+log="$(mktemp "${TMPDIR:-/tmp}/pawisdom-build.XXXXXX")"
+trap 'rm -f "$log"' EXIT
+
 apk="build/app/outputs/flutter-apk/app-release.apk"
-rm -f "$apk"
-flutter build apk --release ${defines[@]+"${defines[@]}"} "$@"
+attempt=0
+while :; do
+  rm -f "$apk"
+  status=0
+  flutter build apk --release ${defines[@]+"${defines[@]}"} "$@" 2>&1 | tee "$log" || status=$?
+  (( status != 0 )) || break
+  # Flutter's summary of a Gradle download failure, or Gradle's own line for a rate limit.
+  if (( attempt >= ${#waits[@]} )) ||
+    ! grep -q -F -e 'Gradle threw an error while downloading artifacts from the network.' \
+      -e 'Received status code 429' "$log"; then
+    exit "$status"
+  fi
+  pause="${waits[$attempt]}"
+  attempt=$((attempt + 1))
+  echo
+  echo "Gradle couldn't download from the network. Building again in ${pause}s (retry $attempt of ${#waits[@]})." >&2
+  sleep "$pause"
+done
 
 tool/check_apk.sh "$apk" "${check[@]}"
 
