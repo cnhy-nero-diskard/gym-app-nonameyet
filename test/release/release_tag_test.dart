@@ -114,6 +114,45 @@ void main() {
       expect(result.exitCode, 1);
       expect(result.stdout, contains('not a plain MAJOR.MINOR.PATCH version'));
     });
+
+    /// next against the fake API, with no GITHUB_REPOSITORY and origin at [url].
+    Future<ProcessResult> nextFromOrigin(String? url) {
+      final clone = repo.clone();
+      if (url != null) {
+        Process.runSync('git', [
+          'remote',
+          'set-url',
+          'origin',
+          url,
+        ], workingDirectory: clone.path);
+      }
+      return Process.run(
+        'python3',
+        ['-I', releaseScript, 'next', '--bump', 'minor'],
+        workingDirectory: clone.path,
+        environment: {...github.environment, 'GITHUB_REPOSITORY': ''},
+      );
+    }
+
+    test('reads the repository from origin\'s GitHub URL', () async {
+      github.addRelease('v0.2.0', code: 6);
+      final result = await nextFromOrigin(
+        'https://x-access-token:origin-secret@github.com/$fakeRepo.git',
+      );
+      expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
+      expect(result.stdout, contains('latest published release: v0.2.0'));
+      expect(result.stdout, contains('Set `version: 0.3.0+7`'));
+      expect(github.log, contains('GET /repos/$fakeRepo/releases'));
+      expect('${result.stdout}${result.stderr}', isNot(contains('secret')));
+    });
+
+    test('needs GITHUB_REPOSITORY when origin isn\'t on GitHub', () async {
+      final result = await nextFromOrigin(null);
+      expect(result.exitCode, 1);
+      expect(result.stdout, contains('GITHUB_REPOSITORY must name'));
+      expect(result.stdout, isNot(contains('file://')));
+      expect(github.log, isEmpty);
+    });
   });
 
   group('release tag', () {
