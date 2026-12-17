@@ -48,12 +48,16 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # Before anything else: without tag protection and a tag-only environment, anyone who
-      # could push a tag could get the release signed.
+      # could push a tag could get the release signed. This token can't read release
+      # immutability, which needs admin access: --workflow-token notes that instead of failing,
+      # since tool/release_tag.sh checked it with the owner's access before tagging.
       - name: Check release protections
         env:
           GITHUB_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: python3 -I tool/release.py protections --tag "$TAG" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          python3 -I tool/release.py protections --tag "$TAG" --workflow-token \
+            | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Check the tag
         id: check
         env:

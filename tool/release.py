@@ -2,9 +2,12 @@
 """Checks and publishes Pawisdom's stable GitHub releases. See docs/release.md.
 
   protections  The release environment, which holds the signing secrets, must deploy only
-               from release tags, and active tag rulesets must restrict creating, updating
-               and deleting the tag. Anything unreadable counts as missing. No reviewer is
-               needed: the owner-created tag is the approval.
+               from release tags, active tag rulesets must restrict creating, updating and
+               deleting the tag, and release immutability must be on. Anything unreadable
+               counts as missing. Reading immutability needs admin access, which a workflow
+               token can't have: with --workflow-token, not being allowed to read it is a
+               note, and the owner's preflight is the binding check. No reviewer is needed:
+               the owner-created tag is the approval.
   check        A tag is eligible when it is a canonical vMAJOR.MINOR.PATCH tag whose commit
                is on main and includes the runtime Firebase connection, and when the
                commit's pubspec.yaml build number is above every published release's code
@@ -23,7 +26,7 @@
 
 Run it from the repository root with full history, as the release workflow does:
 
-  python3 -I tool/release.py protections --tag v0.2.0
+  python3 -I tool/release.py protections --tag v0.2.0 [--workflow-token]
   python3 -I tool/release.py check --tag v0.2.0 [--expect-commit <sha>] [--output <file>]
   python3 -I tool/release.py next --bump minor [--output <file>]
   python3 -I tool/release.py publish --tag v0.2.0 --commit <sha> --digest <sha256> --assets <dir>
@@ -429,6 +432,7 @@ def command_next(args):
 
 ENVIRONMENT = "release"
 TAG_RULES = ("creation", "update", "deletion")
+IMMUTABILITY_SETTING = "Settings → General → Releases"
 
 
 def ref_matches(pattern, ref):
@@ -446,12 +450,13 @@ def ref_matches(pattern, ref):
     )
 
 
-def protections(github, tag):
-    """Problems that leave a release unprotected; empty when publication may proceed.
+def protections(github, tag, workflow_token=False):
+    """Problems that leave a release unprotected, and notes on what this token can't confirm.
 
-    The release environment must deploy only from tags matching this one, and active tag
-    rulesets must restrict creating, updating and deleting it. A required reviewer is
-    neither needed nor refused.
+    Publication may proceed when there are no problems. The release environment must deploy
+    only from tags matching this one, active tag rulesets must restrict creating, updating
+    and deleting it, and release immutability must be on. A required reviewer is neither
+    needed nor refused.
     """
     problems = []
     try:
@@ -466,7 +471,8 @@ def protections(github, tag):
     if environment is not None:
         problems.extend(environment_problems(github, environment, tag))
     problems.extend(ruleset_problems(github, tag))
-    return problems
+    immutability, notes = immutability_problems(github, workflow_token)
+    return problems + immutability, notes
 
 
 def environment_problems(github, environment, tag):
@@ -518,18 +524,54 @@ def ruleset_problems(github, tag):
     return []
 
 
+def immutability_problems(github, workflow_token):
+    """Problems and notes about release immutability, which only admin access can read.
+
+    GitHub answers 404 both when the setting is off and when the token can't see it. With
+    workflow_token, a refusal (401, 403 or 404) is a note; a setting read as off, and any
+    other failure, is a problem either way.
+    """
+    try:
+        setting = github.json("GET", "/immutable-releases")
+    except ApiError as error:
+        if workflow_token and error.status in (401, 403, 404):
+            return [], [
+                "this token can't read release immutability, which needs admin access; the "
+                "owner's preflight in tool/release_tag.sh checked it before tagging"
+            ]
+        state = "is off or can't be read" if error.status == 404 else "can't be read"
+        return [
+            f"release immutability {state}: {error}. Reading it needs a token with admin "
+            f"access, such as `gh auth token`; the setting is under {IMMUTABILITY_SETTING}"
+        ], []
+    except ValueError as error:
+        return [f"release immutability can't be read: the response isn't JSON: {error}"], []
+    enabled = setting.get("enabled") if isinstance(setting, dict) else None
+    if enabled is True:
+        return [], []
+    if enabled is False:
+        return [f"release immutability is off: turn it on under {IMMUTABILITY_SETTING}"], []
+    return ["release immutability can't be read: the response doesn't say if it is enabled"], []
+
+
 def command_protections(args):
     try:
-        problems = protections(GitHub(), args.tag)
+        problems, notes = protections(GitHub(), args.tag, args.workflow_token)
     except ApiError as error:
-        problems = [str(error)]
+        problems, notes = [str(error)], []
     if problems:
         for problem in problems:
             print(f"FAIL  {problem}")
+        for note in notes:
+            print(f"NOTE  {note}")
         print("\nRelease protections are missing, so nothing is signed or published.")
         return 1
     print(f"ok    the {ENVIRONMENT} environment allows only release tags")
     print(f"ok    active tag rulesets restrict creating, updating and deleting {args.tag}")
+    if not notes:
+        print("ok    published releases are immutable")
+    for note in notes:
+        print(f"NOTE  {note}")
     print(
         "NOTE  verify the ruleset bypass lists in GitHub UI; this read-only check cannot "
         "confirm them"
@@ -955,9 +997,14 @@ def main(argv):
     next_parser.set_defaults(run=command_next)
 
     protections_parser = commands.add_parser(
-        "protections", help="verify the release environment and tag rulesets"
+        "protections", help="verify the release environment, tag rulesets and immutability"
     )
     protections_parser.add_argument("--tag", required=True)
+    protections_parser.add_argument(
+        "--workflow-token",
+        action="store_true",
+        help="note, instead of failing, when the token isn't allowed to read release immutability",
+    )
     protections_parser.set_defaults(run=command_protections)
 
     publish_parser = commands.add_parser("publish", help="stage, verify and publish a release")

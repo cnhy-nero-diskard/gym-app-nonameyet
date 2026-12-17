@@ -20,6 +20,7 @@ void main() {
 
   Future<ProcessResult> protections({
     String tag = 'v0.2.0',
+    bool workflowToken = false,
     Map<String, String>? environment,
   }) => Process.run('python3', [
     '-I',
@@ -27,6 +28,7 @@ void main() {
     'protections',
     '--tag',
     tag,
+    if (workflowToken) '--workflow-token',
   ], environment: environment ?? github.environment);
 
   void expectUnprotected(ProcessResult result, String problem) {
@@ -49,6 +51,7 @@ void main() {
       result.stdout,
       contains('restrict creating, updating and deleting v0.2.0'),
     );
+    expect(result.stdout, contains('ok    published releases are immutable'));
     expect(
       result.stdout,
       contains('verify the ruleset bypass lists in GitHub UI'),
@@ -247,6 +250,95 @@ void main() {
     });
   });
 
+  group('release immutability', () {
+    const note = "NOTE  this token can't read release immutability";
+
+    test(
+      'a workflow token that can read it on passes without a note',
+      () async {
+        final result = await protections(workflowToken: true);
+        expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
+        expect(
+          result.stdout,
+          contains('ok    published releases are immutable'),
+        );
+        expect(result.stdout, isNot(contains(note)));
+      },
+    );
+
+    for (final workflowToken in [false, true]) {
+      final mode = workflowToken ? 'with --workflow-token' : 'by default';
+
+      test('off fails $mode', () async {
+        github.immutableReleases = {
+          'enabled': false,
+          'enforced_by_owner': false,
+        };
+        expectUnprotected(
+          await protections(workflowToken: workflowToken),
+          'release immutability is off: turn it on under '
+          'Settings → General → Releases',
+        );
+      });
+
+      test('a server error fails $mode', () async {
+        github.immutableReleasesRefusal = 503;
+        expectUnprotected(
+          await protections(workflowToken: workflowToken),
+          "release immutability can't be read",
+        );
+      });
+
+      for (final answer in [
+        <String, Object?>{},
+        {'enabled': 'true'},
+        ['enabled'],
+      ]) {
+        test('the unexpected answer $answer fails $mode', () async {
+          github.immutableReleases = answer;
+          expectUnprotected(
+            await protections(workflowToken: workflowToken),
+            "release immutability can't be read",
+          );
+        });
+      }
+    }
+
+    for (final (status, problem) in [
+      (401, "release immutability can't be read"),
+      (403, "release immutability can't be read"),
+      (404, "release immutability is off or can't be read"),
+    ]) {
+      test('a $status fails by default', () async {
+        github.immutableReleasesRefusal = status;
+        final result = await protections();
+        expectUnprotected(result, problem);
+        expect(result.stdout, contains('gh auth token'));
+        expect(result.stdout, isNot(contains('NOTE')));
+      });
+
+      test('a $status is noted with --workflow-token', () async {
+        github.immutableReleasesRefusal = status;
+        final result = await protections(workflowToken: true);
+        expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
+        expect(result.stdout, contains(note));
+        expect(result.stdout, contains("the owner's preflight"));
+        expect(
+          result.stdout,
+          isNot(contains('published releases are immutable')),
+        );
+      });
+    }
+
+    test('the note does not excuse another missing protection', () async {
+      github.immutableReleasesRefusal = 403;
+      github.rulesets.clear();
+      final result = await protections(workflowToken: true);
+      expectUnprotected(result, 'no active tag ruleset restricts');
+      expect(result.stdout, contains(note));
+    });
+  });
+
   test('an unreachable API fails closed', () async {
     final result = await protections(
       environment: {
@@ -257,5 +349,6 @@ void main() {
     expect(result.exitCode, 1);
     expect(result.stdout, contains("the release environment can't be read"));
     expect(result.stdout, contains("the tag rulesets can't be read"));
+    expect(result.stdout, contains("release immutability can't be read"));
   });
 }

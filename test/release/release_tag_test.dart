@@ -255,6 +255,25 @@ void main() {
       );
     });
 
+    test('release immutability off stops before tagging', () async {
+      github.immutableReleases = {'enabled': false, 'enforced_by_owner': false};
+      final clone = repo.clone();
+      final result = await releaseTag(clone);
+      expectNothingPushed(result, clone);
+      expect(result.stdout, contains('FAIL  release immutability is off'));
+    });
+
+    test('unreadable release immutability stops before tagging', () async {
+      github.immutableReleasesRefusal = 403;
+      final clone = repo.clone();
+      final result = await releaseTag(clone);
+      expectNothingPushed(result, clone);
+      expect(
+        result.stdout,
+        contains("FAIL  release immutability can't be read"),
+      );
+    });
+
     test('an ineligible version removes its local tag', () async {
       repo.commit('Raise the mark', version: '0.2.0+6', mark: '6');
       final clone = repo.clone();
