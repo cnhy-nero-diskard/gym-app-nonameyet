@@ -1,4 +1,7 @@
 import 'package:firebase_core/firebase_core.dart';
+
+import '../updates/settings.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -422,7 +425,10 @@ class _Message extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Pawisdom')),
+    appBar: AppBar(
+      actions: const [UpdateSettings()],
+      title: const Text('Pawisdom'),
+    ),
     body: ListView(
       padding: const EdgeInsets.all(24),
       children: [

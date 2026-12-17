@@ -34,6 +34,7 @@ val releaseSigningProblem: String? = when {
 }
 
 android {
+    buildFeatures { buildConfig = true }
     namespace = "dev.diskard.pawisdom"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion

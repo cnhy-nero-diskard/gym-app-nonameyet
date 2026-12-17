@@ -1,6 +1,10 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:flutter/foundation.dart';
+
+import 'updates/settings.dart';
+import 'updates/checks.dart';
 import 'account.dart';
 import 'ai_settings.dart';
 import 'connection/config.dart';
@@ -33,9 +37,17 @@ class WorkoutJournal extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff285c49)),
       ),
       // Emulator mode is resolved before any saved configuration.
-      home: useEmulators
-          ? Connecting(connection: connectEmulators())
-          : _startup(),
+      home: UpdateHost(
+        checks: Checks(
+          enabled:
+              kReleaseMode &&
+              !useEmulators &&
+              const String.fromEnvironment('FIREBASE_PROJECT_ID').isEmpty,
+        ),
+        child: useEmulators
+            ? Connecting(connection: connectEmulators())
+            : _startup(),
+      ),
     );
   }
 
@@ -166,6 +178,9 @@ class _JournalHomeState extends State<JournalHome> with WidgetsBindingObserver {
     return Scaffold(
       appBar: AppBar(
         title: Text(page == 0 ? 'Today' : 'History'),
+        leading: UpdateHost.of(context)?.available == true
+            ? const UpdateSettings()
+            : null,
         actions: [
           if (page == 1)
             IconButton(

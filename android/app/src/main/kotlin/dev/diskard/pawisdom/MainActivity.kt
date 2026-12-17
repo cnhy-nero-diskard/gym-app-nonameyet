@@ -11,6 +11,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
         val messenger = engine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, "pawisdom/updates").setMethodCallHandler(Updates(this))
         MethodChannel(messenger, "pawisdom/connection").setMethodCallHandler(Connection(this))
         MethodChannel(messenger, "fitness_journal/rest").setMethodCallHandler(RestTimer(this))
         val channel = MethodChannel(messenger, "fitness_journal/health")

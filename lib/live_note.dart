@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+
+import 'updates/settings.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'journal_store.dart';
@@ -255,8 +258,29 @@ class _LiveNoteState extends State<LiveNote> {
     }
   }
 
+  UpdateState? updates;
+  bool get logging =>
+      !ready ||
+      pending ||
+      problem != null ||
+      note.text.isNotEmpty ||
+      items.isNotEmpty ||
+      observations.isNotEmpty ||
+      resting ||
+      saving;
+
+  bool resting = false;
+  bool saving = false;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    updates = UpdateHost.of(context);
+    updates?.workout = () => logging;
+  }
+
   @override
   void dispose() {
+    updates?.workout = null;
     debounce?.cancel();
     pendingSubscription.cancel();
     gymSubscription.cancel();
@@ -380,6 +404,8 @@ class _LiveNoteState extends State<LiveNote> {
       'date': Timestamp.now(),
       'original': note.text,
     };
+    saving = true;
+    resting = false;
     final finishedRef = widget.store.sessions.doc(sessionId);
     final previous = note.text;
     final previousId = sessionId;
@@ -395,6 +421,9 @@ class _LiveNoteState extends State<LiveNote> {
               ..set(finishedRef, finished)
               ..delete(widget.store.draft),
           )
+          .whenComplete(() {
+            if (mounted) setState(() => saving = false);
+          })
           .catchError((Object e) {
             if (!mounted) return;
             if (note.text.isEmpty) {
@@ -429,6 +458,9 @@ class _LiveNoteState extends State<LiveNote> {
 
   @override
   Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) updates?.refresh();
+    });
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
@@ -508,6 +540,10 @@ class _LiveNoteState extends State<LiveNote> {
             owner: widget.store.localKey,
             session: sessionId,
             onStart: startRest,
+            onRunning: (value) {
+              resting = value;
+              updates?.refresh();
+            },
           ),
         if (problem != null) Text(problem!),
         if (!ready) const LinearProgressIndicator(),

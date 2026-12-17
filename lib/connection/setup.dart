@@ -1,6 +1,9 @@
 import 'dart:convert';
 
 import 'package:file_selector/file_selector.dart';
+
+import '../updates/settings.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'config.dart';
@@ -214,7 +217,10 @@ class _SetupState extends State<Setup> {
     final config = candidate;
     final choices = projects;
     return Scaffold(
-      appBar: AppBar(title: const Text('Connect Firebase')),
+      appBar: AppBar(
+        actions: const [UpdateSettings()],
+        title: const Text('Connect Firebase'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [

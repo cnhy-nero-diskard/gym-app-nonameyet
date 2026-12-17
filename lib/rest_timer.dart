@@ -10,10 +10,12 @@ class RestTimer extends StatefulWidget {
     required this.owner,
     required this.session,
     required this.onStart,
+    this.onRunning,
   });
   final String owner;
   final String session;
   final VoidCallback onStart;
+  final ValueChanged<bool>? onRunning;
 
   static const channel = MethodChannel('fitness_journal/rest');
   static Future<void> clear(String owner, String session) => channel
@@ -74,9 +76,13 @@ class _RestTimerState extends State<RestTimer> with WidgetsBindingObserver {
         problem = null;
       });
       ticker?.cancel();
+      widget.onRunning?.call(remaining > 0);
       if (remaining > 0) {
         ticker = Timer.periodic(const Duration(milliseconds: 250), (timer) {
-          if (remaining == 0) timer.cancel();
+          if (remaining == 0) {
+            timer.cancel();
+            widget.onRunning?.call(false);
+          }
           if (mounted) setState(() {});
         });
       }
@@ -143,6 +149,7 @@ class _RestTimerState extends State<RestTimer> with WidgetsBindingObserver {
             OutlinedButton.icon(
               onPressed: ready
                   ? () {
+                      widget.onRunning?.call(true);
                       widget.onStart();
                       call('schedule', {'deadline': now + seconds * 1000});
                     }
