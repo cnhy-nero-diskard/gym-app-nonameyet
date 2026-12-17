@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'checks.dart';
+import 'download.dart';
 import 'release.dart';
 
 class UpdateHost extends StatefulWidget {
@@ -19,6 +20,10 @@ class UpdateHost extends StatefulWidget {
 class UpdateState extends State<UpdateHost> with WidgetsBindingObserver {
   final changes = ValueNotifier<int>(0);
   bool Function()? workout;
+  Download? transfer;
+  Release? downloaded;
+  int received = 0;
+  int? total;
   bool checking = false;
   Release? offer;
   String? message;
@@ -40,7 +45,12 @@ class UpdateState extends State<UpdateHost> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     FocusManager.instance.addListener(refresh);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && available) check();
+      if (mounted && available) {
+        unawaited(
+          updatesChannel.invokeMethod<void>('cleanup').catchError((_) {}),
+        );
+        check();
+      }
     });
   }
 
@@ -55,6 +65,7 @@ class UpdateState extends State<UpdateHost> with WidgetsBindingObserver {
   void dispose() {
     FocusManager.instance.removeListener(refresh);
     WidgetsBinding.instance.removeObserver(this);
+    transfer?.cancel();
     changes.dispose();
     super.dispose();
   }
@@ -82,6 +93,31 @@ class UpdateState extends State<UpdateHost> with WidgetsBindingObserver {
     } finally {
       manual = false;
       checking = false;
+      refresh();
+    }
+  }
+
+  Future<void> download(Release release) async {
+    final job = Download(release);
+    transfer = job;
+    received = 0;
+    total = null;
+    refresh();
+    try {
+      await job.fetch((bytes, size) {
+        received = bytes;
+        total = size;
+        refresh();
+      });
+      downloaded = release;
+      message = 'Pawisdom ${release.version} downloaded.';
+    } catch (_) {
+      if (!job.cancelled) {
+        message = 'Download failed or the checksum did not match. Check for updates to try again.';
+        retry = true;
+      }
+    } finally {
+      transfer = null;
       refresh();
     }
   }
@@ -119,6 +155,11 @@ class UpdateState extends State<UpdateHost> with WidgetsBindingObserver {
             onPressed: () => Navigator.pop(context),
             child: Text(release == null ? 'Close' : 'Later'),
           ),
+          if (release != null)
+            FilledButton(
+              onPressed: () => Navigator.pop(context, 'download'),
+              child: const Text('Download'),
+            ),
           if (retry)
             FilledButton(
               onPressed: () => Navigator.pop(context, 'retry'),
@@ -129,6 +170,7 @@ class UpdateState extends State<UpdateHost> with WidgetsBindingObserver {
     );
     if (!mounted) return;
     showing = false;
+    if (action == 'download') await download(release!);
     if (action == 'retry') await check(requested: true);
     if (action == 'skip') {
       try {
@@ -157,6 +199,22 @@ class UpdateSettings extends StatelessWidget {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (host.mounted && context.mounted) host.present(context);
           });
+        }
+        if (host.transfer case final job?) {
+          final percent = host.total == null
+              ? null
+              : host.received / host.total!;
+          return IconButton(
+            tooltip: 'Cancel download (${host.received ~/ 1024} KB)',
+            icon: Stack(
+              alignment: Alignment.center,
+              children: [
+                CircularProgressIndicator(value: percent, strokeWidth: 2),
+                const Icon(Icons.close, size: 18),
+              ],
+            ),
+            onPressed: job.cancel,
+          );
         }
         return PopupMenuButton<String>(
           tooltip: 'Settings',
