@@ -107,6 +107,7 @@ flutter {
 }
 
 dependencies {
+    implementation("com.android.tools.build:apksig:9.5.3")
     implementation("androidx.health.connect:connect-client:1.1.0")
     androidTestImplementation("androidx.test:runner:1.3.0")
     androidTestImplementation("androidx.test.ext:junit:1.1.2")

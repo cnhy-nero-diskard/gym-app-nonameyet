@@ -9,7 +9,7 @@
 ## 2. Download and verify
 
 - [x] 2.1 Implement consent, progress, cancellation and private file cleanup. Test redirects, interruptions, size limits and checksum errors without network access.
-- [ ] 2.2 Implement Android archive verification. Reject tampered signatures, wrong signers or packages, mismatched metadata and non-increasing codes in signed fixture tests.
+- [x] 2.2 Implement Android archive verification. Reject tampered signatures, wrong signers or packages, mismatched metadata and non-increasing codes in signed fixture tests.
 
 ## 3. Install through Android
 

@@ -12,6 +12,17 @@ class Updates(private val activity: MainActivity) : MethodChannel.MethodCallHand
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         try {
             when (call.method) {
+                "verify" -> {
+                    val version = requireNotNull(call.argument<String>("version"))
+                    val code = requireNotNull(call.argument<Int>("code"))
+                    Thread {
+                        val verified = runCatching {
+                            verifyUpdate(activity.packageManager, archive, version, code)
+                        }.isSuccess
+                        if (!verified) archive.delete()
+                        activity.runOnUiThread { result.success(verified) }
+                    }.start()
+                }
                 "cleanup" -> {
                     directory.deleteRecursively()
                     result.success(null)

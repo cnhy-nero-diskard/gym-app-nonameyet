@@ -97,6 +97,13 @@ class UpdateState extends State<UpdateHost> with WidgetsBindingObserver {
     }
   }
 
+  Future<bool> verify(Release release) async =>
+      await updatesChannel.invokeMethod<bool>('verify', {
+        'version': release.version,
+        'code': release.code,
+      }) ==
+      true;
+
   Future<void> download(Release release) async {
     final job = Download(release);
     transfer = job;
@@ -109,11 +116,15 @@ class UpdateState extends State<UpdateHost> with WidgetsBindingObserver {
         total = size;
         refresh();
       });
+      if (!await verify(release) || job.cancelled) {
+        throw const FormatException();
+      }
       downloaded = release;
-      message = 'Pawisdom ${release.version} downloaded.';
+      message = 'Pawisdom ${release.version} downloaded and verified.';
     } catch (_) {
+      await updatesChannel.invokeMethod<void>('cleanup').catchError((_) {});
       if (!job.cancelled) {
-        message = 'Download failed or the checksum did not match. Check for updates to try again.';
+        message = 'Download failed or the update could not be verified. Check for updates to try again.';
         retry = true;
       }
     } finally {
