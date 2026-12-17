@@ -113,7 +113,7 @@ tool/build_release.sh personal --build-name 0.2.0 --build-number 5   # a later r
 ```
 
 The wrapper:
-1. runs `flutter build apk --release`: personal builds use `--dart-define-from-file=firebase-client.local.json` (or the file in `PAWISDOM_DEFINE_FILE`), and public builds refuse any `--dart-define`
+1. runs `flutter build apk --release`: personal builds use `--dart-define-from-file=firebase-client.local.json` (or the file in `PAWISDOM_DEFINE_FILE`), and public builds refuse any `--dart-define`. When Gradle can't download from the network, such as a `429 Too Many Requests` from Maven Central, it waits 2 minutes and builds again, then 5 minutes. `PAWISDOM_NETWORK_RETRY_WAITS` sets those waits in seconds (`120 300` by default); set it empty to build only once.
 2. runs the release check in the matching mode
 3. copies the APK and a `.sha256` file to `build/release/`
 
@@ -280,7 +280,7 @@ Do this once, before the first release tag. These are live repository settings, 
 | Job | Access | What it does |
 |---|---|---|
 | Eligibility | Contents and Actions read | `tool/release.py protections`, then `tool/release.py check`. The Actions read permission lets it inspect the release environment and deployment tag policy. The job summary lists the tag, commit, version, code and APK name. |
-| Signed build | Read; the `release` environment | Runs only for release tags. It is the only job with the signing secrets. `tool/sign_release.sh` restores the key under `$RUNNER_TEMP`, runs `tool/build_release.sh public`, removes the key on every exit and hands on only the APK and its `.sha256`, as a run artifact kept for one day, with the APK's SHA-256 as the job's digest. It uses no caches. |
+| Signed build | Read; the `release` environment | Runs only for release tags. It is the only job with the signing secrets. `tool/sign_release.sh` restores the key under `$RUNNER_TEMP`, runs `tool/build_release.sh public`, removes the key on every exit and hands on only the APK and its `.sha256`, as a run artifact kept for one day, with the APK's SHA-256 as the job's digest. It uses no caches: a restored cache could change files the job runs next to the key. A Gradle network error, such as a rate limit from Maven Central, makes the build wait and run again instead. |
 | Public start | Read | `tool/smoke_public_apk.sh` on a new emulator. |
 | Publication | Contents write; no secrets | `tool/release.py publish`. It checks the tag and versions again, then checks that the pair matches the digest. It stages notes and both files in a draft and downloads them to verify them. Immediately before promotion, it refreshes `origin/main`, re-reads published releases, and reruns eligibility; a now-stale release stays a draft. It checks the tag once more, then marks the release stable and latest. |
 
@@ -291,7 +291,7 @@ Releases run one at a time. `queue: max` lets up to 100 pending runs wait instea
 Before promotion, a failed run leaves its staged files in an unpublished draft, and any previous stable release remains available. Once the promotion request is attempted, however, GitHub may have published the release even if the response or the later latest-release lookup failed. Read the job summary before retrying; publication code reconciles the specific release and latest state without changing published assets.
 
 - **Eligibility failed.** Nothing was signed. If a protection is missing, fix the setting and use **Re-run all jobs**. If the tag itself is ineligible, it can't be moved: fix `main` and release the next patch version.
-- **Signed build or Public start failed.** Nothing was uploaded. For a passing problem, such as an emulator that didn't boot, use **Re-run failed jobs**. Otherwise fix the cause on `main` and release the next patch version.
+- **Signed build or Public start failed.** Nothing was uploaded. For a passing problem, such as an emulator that didn't boot or Maven Central still refusing downloads after the build's retries, use **Re-run failed jobs**. Otherwise fix the cause on `main` and release the next patch version.
 - **Publication failed before promotion.** If the summary says the release was not published and remains a draft, a passing problem such as an interrupted upload can be retried with **Re-run failed jobs** within a day, while the run's artifact still exists. Publication resumes the workflow-created draft, replaces its unpublished leftovers, verifies the pair and then promotes it. If the artifact has expired, use **Re-run all jobs**, which builds the same commit and code again.
 - **Promotion was attempted.** If the summary says the release was published but latest verification failed, do not retry: inspect the existing release and the latest stable release in GitHub. If the summary says publication status is unknown, inspect the existing release and latest state before any retry. A retry refuses an already-published tag without changing it.
 - **Publication refuses the draft.** It leaves a draft alone when someone else created it, when it holds files other than the pair, or when the tag has several drafts. Open the draft under Releases, and if you want to keep anything, compare its APK's `shasum -a 256` with the run's digest. Then delete the drafts for the tag and re-run Publication.

@@ -80,6 +80,8 @@ jobs:
           ref: ${{ needs.eligibility.outputs.commit }}
           persist-credentials: false
       # No caches: the signing job builds only from the checked-out revision and pinned tools.
+      # A restored cache could overwrite files this job runs next to the key, whatever Gradle
+      # checks. tool/build_release.sh waits and builds again after a Gradle network error.
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
