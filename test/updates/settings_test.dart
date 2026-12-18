@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:pawisdom/updates/download.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pawisdom/connection/config.dart';
+import 'package:pawisdom/connection/record.dart';
+import 'package:pawisdom/connection/session.dart';
 import 'package:pawisdom/updates/checks.dart';
-import 'package:pawisdom/updates/settings.dart';
+import 'package:pawisdom/updates/download.dart';
 import 'package:pawisdom/updates/release.dart';
+import 'package:pawisdom/updates/settings.dart';
 
 class _Transfer extends Download {
   _Transfer(super.release);
@@ -169,58 +172,146 @@ void main() {
     await tester.pumpAndSettle();
     expect(notes, findsOneWidget);
   });
-  testWidgets('a failed draft read can show updates from sign-in safely', (
-    tester,
-  ) async {
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    final key = GlobalKey<UpdateState>();
-    final draft = Stream<void>.error(StateError('permission-denied'));
-    Widget app({bool journal = true}) => MaterialApp(
-      home: UpdateHost(
-        key: key,
-        checks: checks(),
-        child: KeyedSubtree(
-          key: ValueKey(journal),
-          child: Builder(
-            builder: (context) => journal
-                ? _UnavailableJournal(
-                    update: UpdateHost.of(context)!,
-                    draft: draft,
-                  )
-                : Scaffold(
-                    appBar: AppBar(actions: const [UpdateSettings()]),
-                    body: const Text('Sign in'),
-                  ),
+  testWidgets(
+    'a timed-out sign-out leaves read-only update recovery available',
+    (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final key = GlobalKey<UpdateState>();
+      final draft = Stream<void>.error(StateError('permission-denied'));
+      final pendingWrites = Completer<void>();
+      final session = ConnectionSession(
+        record: ConnectionRecord.connect(
+          null,
+          const ClientConfig(
+            projectId: 'demo-pawisdom-a',
+            projectNumber: '123456789012',
+            appId: '1:123456789012:android:0123456789abcdef',
+            apiKey: 'test',
+          ),
+        ).markJournalOpened(),
+        save: (_) async {},
+        waitForPendingWrites: () => pendingWrites.future,
+        restart: () async {},
+        timeout: const Duration(milliseconds: 1),
+      );
+      addTearDown(session.dispose);
+      final signedIn = ValueNotifier(true);
+      addTearDown(signedIn.dispose);
+      Widget app() => MaterialApp(
+        home: UpdateHost(
+          key: key,
+          checks: checks(),
+          child: ConnectionScope(
+            session: session,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: signedIn,
+              builder: (context, isSignedIn, _) => isSignedIn
+                  ? _UnavailableJournal(
+                      update: UpdateHost.of(context)!,
+                      draft: draft,
+                    )
+                  : Scaffold(
+                      appBar: AppBar(actions: const [UpdateSettings()]),
+                      body: const Text('Sign in'),
+                    ),
+            ),
           ),
         ),
-      ),
-    );
+      );
 
-    await tester.pumpWidget(app());
-    await tester.pumpAndSettle();
-    final state = key.currentState!;
-    expect(
-      find.text('Draft read failed before first snapshot'),
-      findsOneWidget,
-    );
-    expect(state.safe, isFalse);
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+      final state = key.currentState!;
+      expect(
+        find.text('Draft read failed before first snapshot'),
+        findsOneWidget,
+      );
+      expect(state.safe, isFalse);
 
-    await tester.tap(find.byTooltip('Settings'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Check for updates'));
-    await tester.pumpAndSettle();
-    expect(state.offer, isNotNull);
-    expect(notes, findsNothing, reason: 'unknown journal state stays unsafe');
-    expect(
-      find.textContaining('sign out and use Settings from the sign-in screen'),
-      findsOneWidget,
-    );
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Check for updates'));
+      await tester.pumpAndSettle();
+      expect(state.offer, isNotNull);
+      expect(notes, findsNothing, reason: 'unknown journal state stays unsafe');
+      expect(
+        find.textContaining('choose View update details in Settings'),
+        findsOneWidget,
+      );
 
-    await tester.pumpWidget(app(journal: false));
-    await tester.pumpAndSettle();
-    expect(state.safe, isTrue);
-    expect(notes, findsOneWidget);
-  });
+      var signOutCalled = false;
+      final signOut = session.signOut(() async {
+        signOutCalled = true;
+        signedIn.value = false;
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 2));
+      expect(await signOut, isFalse);
+      expect(session.stage, DisconnectStage.kept);
+      expect(session.closed, isFalse);
+      expect(signOutCalled, isFalse);
+      expect(signedIn.value, isTrue);
+      expect(pendingWrites.isCompleted, isFalse);
+      expect(state.safe, isFalse, reason: 'the failed draft stays unsafe');
+      expect(
+        find.text('Draft read failed before first snapshot'),
+        findsOneWidget,
+        reason: 'a refused sign-out keeps the connected journal mounted',
+      );
+
+      state.downloaded = state.offer;
+      final platformCalls = <String>[];
+      messenger.setMockMethodCallHandler(updatesChannel, (call) async {
+        platformCalls.add(call.method);
+        return null;
+      });
+      await state.resumeInstall();
+      expect(
+        platformCalls,
+        isEmpty,
+        reason: 'unknown workout state blocks installation',
+      );
+      expect(state.installing, isFalse);
+      expect(notes, findsNothing, reason: 'automatic prompts remain deferred');
+
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('View update details'));
+      expect(state.showing, isTrue);
+      expect(state.offer, isNotNull);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('**plain notes**'), findsOneWidget);
+      expect(
+        find.textContaining('restore Firebase project access'),
+        findsOneWidget,
+      );
+      expect(find.text('Download'), findsNothing);
+      expect(find.text('Install'), findsNothing);
+      expect(find.text('Skip this version'), findsNothing);
+      expect(
+        state.offer,
+        isNotNull,
+        reason: 'read-only viewing retains the offer',
+      );
+
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      pendingWrites.complete();
+      session.dismiss();
+      final recoveredSignOut = session.signOut(() async {
+        signOutCalled = true;
+        signedIn.value = false;
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 2));
+      expect(await recoveredSignOut, isTrue);
+      await tester.pumpAndSettle();
+      expect(signOutCalled, isTrue);
+      expect(signedIn.value, isFalse);
+      expect(state.safe, isTrue);
+      expect(notes, findsOneWidget);
+    },
+  );
   testWidgets('defer during editing', (tester) async {
     await launch(tester, edit: true);
     await tester.enterText(find.byType(TextField), 'unsaved');

@@ -306,6 +306,49 @@ class UpdateState extends State<UpdateHost> with WidgetsBindingObserver {
     refresh();
   }
 
+  Future<void> viewDeferredDetails(BuildContext origin) async {
+    final release = offer;
+    final info = message;
+    if (showing ||
+        checking ||
+        transfer != null ||
+        installing ||
+        !origin.mounted ||
+        (release == null && info == null)) {
+      return;
+    }
+    showing = true;
+    await showDialog<void>(
+      context: origin,
+      builder: (context) => AlertDialog(
+        title: Text(
+          release == null
+              ? 'App updates'
+              : 'Pawisdom ${release.version} (+${release.code})',
+        ),
+        scrollable: true,
+        content: Text(
+          '${release?.notes ?? info!}\n\n'
+          'This is a read-only view. Pawisdom keeps downloads and installation '
+          'paused until the workout state is known to be safe. If sign-out was '
+          'refused, stay signed in to preserve pending changes. Finish logging, '
+          'or restore Firebase project access if the draft cannot load. Once '
+          'the draft and changes have synced, retry sign-out to use the full '
+          'update actions from the sign-in screen.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    showing = false;
+    refresh();
+  }
+
   @override
   Widget build(BuildContext context) => widget.child;
 }
@@ -358,6 +401,11 @@ class UpdateSettings extends StatelessWidget {
                 value: 'install',
                 child: Text('Resume update'),
               ),
+            if (!host.safe && (host.offer != null || host.message != null))
+              const PopupMenuItem(
+                value: 'details',
+                child: Text('View update details'),
+              ),
             const PopupMenuItem(
               value: 'check',
               child: Text('Check for updates'),
@@ -369,12 +417,16 @@ class UpdateSettings extends StatelessWidget {
               host.resumeInstall();
               return;
             }
+            if (action == 'details') {
+              host.viewDeferredDetails(context);
+              return;
+            }
             host.check(requested: true);
             if (!host.safe) {
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
                   content: Text(
-                    'Update results are waiting. Finish logging, or sign out and use Settings from the sign-in screen to view them safely.',
+                    'Update results are waiting. Finish logging or choose View update details in Settings. If sign-out is refused, stay signed in while project changes sync.',
                   ),
                 ),
               );
