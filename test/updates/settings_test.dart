@@ -16,6 +16,45 @@ class _Transfer extends Download {
       finish.future;
 }
 
+class _UnavailableJournal extends StatefulWidget {
+  const _UnavailableJournal({required this.update, required this.draft});
+  final UpdateState update;
+  final Stream<void> draft;
+
+  @override
+  State<_UnavailableJournal> createState() => _UnavailableJournalState();
+}
+
+class _UnavailableJournalState extends State<_UnavailableJournal> {
+  late final StreamSubscription<void> subscription;
+  bool failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    subscription = widget.draft.listen(
+      (_) {},
+      onError: (Object _) {
+        widget.update.workout = () => true;
+        if (mounted) setState(() => failed = true);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    subscription.cancel();
+    widget.update.workout = null;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(actions: const [UpdateSettings()]),
+    body: Text(failed ? 'Draft read failed before first snapshot' : 'Loading'),
+  );
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger =
@@ -128,6 +167,58 @@ void main() {
     state.workout = () => false;
     state.refresh();
     await tester.pumpAndSettle();
+    expect(notes, findsOneWidget);
+  });
+  testWidgets('a failed draft read can show updates from sign-in safely', (
+    tester,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final key = GlobalKey<UpdateState>();
+    final draft = Stream<void>.error(StateError('permission-denied'));
+    Widget app({bool journal = true}) => MaterialApp(
+      home: UpdateHost(
+        key: key,
+        checks: checks(),
+        child: KeyedSubtree(
+          key: ValueKey(journal),
+          child: Builder(
+            builder: (context) => journal
+                ? _UnavailableJournal(
+                    update: UpdateHost.of(context)!,
+                    draft: draft,
+                  )
+                : Scaffold(
+                    appBar: AppBar(actions: const [UpdateSettings()]),
+                    body: const Text('Sign in'),
+                  ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    final state = key.currentState!;
+    expect(
+      find.text('Draft read failed before first snapshot'),
+      findsOneWidget,
+    );
+    expect(state.safe, isFalse);
+
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Check for updates'));
+    await tester.pumpAndSettle();
+    expect(state.offer, isNotNull);
+    expect(notes, findsNothing, reason: 'unknown journal state stays unsafe');
+    expect(
+      find.textContaining('sign out and use Settings from the sign-in screen'),
+      findsOneWidget,
+    );
+
+    await tester.pumpWidget(app(journal: false));
+    await tester.pumpAndSettle();
+    expect(state.safe, isTrue);
     expect(notes, findsOneWidget);
   });
   testWidgets('defer during editing', (tester) async {

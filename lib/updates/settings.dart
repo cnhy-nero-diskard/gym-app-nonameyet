@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'checks.dart';
@@ -76,7 +77,15 @@ class UpdateState extends State<UpdateHost> with WidgetsBindingObserver {
   }
 
   void refresh() {
-    if (mounted) changes.value++;
+    if (!mounted) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) changes.value++;
+      });
+    } else {
+      changes.value++;
+    }
   }
 
   @override
@@ -364,7 +373,9 @@ class UpdateSettings extends StatelessWidget {
             if (!host.safe) {
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
-                  content: Text('Update results will appear after logging.'),
+                  content: Text(
+                    'Update results are waiting. Finish logging, or sign out and use Settings from the sign-in screen to view them safely.',
+                  ),
                 ),
               );
             }

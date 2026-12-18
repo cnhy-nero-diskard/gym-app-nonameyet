@@ -25,6 +25,11 @@ Public builds SHALL check the official GitHub repository on launch at most once 
 - **WHEN** the connection or first auth event is still pending
 - **THEN** Settings remains available and a manual check can show release notes
 
+#### Scenario: Draft cannot be read before its first snapshot
+- **WHEN** a manual check finds a release while the journal draft read has failed
+- **THEN** the update prompt remains deferred while journal and rest state are unknown
+- **AND** the user is directed to sign out and view the result from Settings on the sign-in screen
+
 ### Requirement: User control
 Pawisdom SHALL show version, notes and actions to download, defer or skip. It SHALL require explicit download consent and defer prompts and installation during active workouts.
 
@@ -46,6 +51,8 @@ Pawisdom SHALL coordinate discovery, prompting, transfer, verification and insta
 
 ### Requirement: Rest timer safety
 A session's rest status SHALL begin unknown and remain unsafe until an authoritative native read confirms idle. Unknown or failed reads SHALL keep prompts and handoff deferred and provide retry.
+
+Status changes SHALL be recorded immediately, but rebuild notifications raised during widget build SHALL be deferred until after the frame.
 
 #### Scenario: Restored rest-only session
 - **WHEN** an empty draft is restored while the native rest timer is still running

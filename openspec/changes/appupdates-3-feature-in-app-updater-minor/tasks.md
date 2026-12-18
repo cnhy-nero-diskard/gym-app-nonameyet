@@ -17,3 +17,4 @@
 - [x] 3.1 Add scoped installer handoff and permission handling. Test denial, cancellation, return from settings, revalidation and a workout starting mid-download.
 - [x] 3.2 Document first installation and recovery in docs/release.md. Follow the instructions on a device with two signed builds and verify retained project settings, workout access and temporary file cleanup.
 - [x] 3.3 Treat a restored session's rest state as unknown until a native read resolves it; defer on failures with a retry path. Test delayed active reads through expiry and failure/recovery.
+- [x] 3.4 Keep manual update results recoverable after a draft read failure without bypassing unsafe journal/rest state, and defer status-triggered rebuilds during widget build. Test the sign-in recovery path and initial/session-replacement timer mounts.

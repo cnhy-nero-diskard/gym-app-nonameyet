@@ -19,7 +19,10 @@ void main() {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
-  tearDown(() => messenger.setMockMethodCallHandler(RestTimer.channel, null));
+  tearDown(() {
+    messenger.setMockMethodCallHandler(RestTimer.channel, null);
+    messenger.setMockMethodCallHandler(updatesChannel, null);
+  });
 
   testWidgets('a restored empty draft stays unsafe until rest expires', (
     tester,
@@ -109,4 +112,78 @@ void main() {
     expect(status, RestStatus.idle);
     expect(update.safe, isTrue);
   });
+
+  testWidgets(
+    'unknown status refreshes safely on mount and session replacement',
+    (tester) async {
+      final reads = <Completer<Map<String, dynamic>?>>[];
+      final session = ValueNotifier('first');
+      var status = RestStatus.unknown;
+      messenger.setMockMethodCallHandler(RestTimer.channel, (call) async {
+        expect(call.method, 'read');
+        final read = Completer<Map<String, dynamic>?>();
+        reads.add(read);
+        return read.future;
+      });
+      messenger.setMockMethodCallHandler(updatesChannel, (call) async {
+        if (call.method == 'startup') return false;
+        if (call.method == 'state') {
+          return {'installed': 8, 'attempt': 0, 'skip': 0};
+        }
+        return null;
+      });
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final key = GlobalKey<UpdateState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: UpdateHost(
+            key: key,
+            checks: Checks(enabled: true, reader: (_) async => null),
+            child: Scaffold(
+              appBar: AppBar(actions: const [UpdateSettings()]),
+              body: Builder(
+                builder: (context) {
+                  final update = UpdateHost.of(context)!;
+                  return ValueListenableBuilder<String>(
+                    valueListenable: session,
+                    builder: (context, value, _) => RestTimer(
+                      key: ValueKey(value),
+                      owner: 'project/account',
+                      session: value,
+                      onStart: () {},
+                      onStatus: (value) {
+                        status = value;
+                        update.refresh();
+                      },
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(status, RestStatus.unknown);
+      expect(reads, hasLength(1));
+      expect(find.byTooltip('Settings'), findsOneWidget);
+
+      reads.first.complete(_state(0));
+      await tester.pump();
+      await tester.pump();
+      expect(status, RestStatus.idle);
+
+      session.value = 'replacement';
+      await tester.pump();
+      expect(status, RestStatus.unknown);
+      expect(reads, hasLength(2));
+      expect(tester.takeException(), isNull);
+
+      reads.last.complete(_state(0));
+      await tester.pump();
+      await tester.pump();
+      expect(status, RestStatus.idle);
+      expect(tester.takeException(), isNull);
+      session.dispose();
+    },
+  );
 }
