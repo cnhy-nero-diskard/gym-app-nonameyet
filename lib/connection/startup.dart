@@ -1,4 +1,7 @@
 import 'package:firebase_core/firebase_core.dart';
+
+import '../updates/settings.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -277,8 +280,12 @@ class _StartupState extends State<Startup> {
   @override
   Widget build(BuildContext context) {
     return switch (stage) {
-      _Stage.loading || _Stage.connecting => const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
+      _Stage.loading || _Stage.connecting => Scaffold(
+        appBar: AppBar(
+          title: const Text('Pawisdom'),
+          actions: const [UpdateSettings()],
+        ),
+        body: const Center(child: CircularProgressIndicator()),
       ),
       _Stage.setup => Setup(
         pickFile: widget.pickFile,
@@ -422,7 +429,10 @@ class _Message extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Pawisdom')),
+    appBar: AppBar(
+      actions: const [UpdateSettings()],
+      title: const Text('Pawisdom'),
+    ),
     body: ListView(
       padding: const EdgeInsets.all(24),
       children: [

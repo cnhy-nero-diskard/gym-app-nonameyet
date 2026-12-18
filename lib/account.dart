@@ -1,4 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
+
+import 'updates/settings.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'connection/services.dart';
@@ -55,7 +58,10 @@ class _SignInState extends State<SignIn> {
   Widget build(BuildContext context) {
     final action = creating ? 'Create account' : 'Sign in';
     return Scaffold(
-      appBar: AppBar(title: const Text('Pawisdom')),
+      appBar: AppBar(
+        actions: const [UpdateSettings()],
+        title: const Text('Pawisdom'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [

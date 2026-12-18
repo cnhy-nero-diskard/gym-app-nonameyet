@@ -8,6 +8,7 @@ environment:
 
 dependencies:
   cloud_firestore: ^7.2.0
+  crypto: ^3.0.8
   csv: ^6.0.0
   file_selector: ^1.1.0
   firebase_ai: ^5.2.0
@@ -17,10 +18,10 @@ dependencies:
   flutter:
     sdk: flutter
   google_sign_in: ^7.2.0
+  http: ^1.6.0
   material_ui: ^1.13.0
 
 dev_dependencies:
-  crypto: ^3.0.8
   flutter_test:
     sdk: flutter
   flutter_launcher_icons: ^0.14.4

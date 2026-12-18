@@ -1,6 +1,10 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:flutter/foundation.dart';
+
+import 'updates/settings.dart';
+import 'updates/checks.dart';
 import 'account.dart';
 import 'ai_settings.dart';
 import 'connection/config.dart';
@@ -33,9 +37,17 @@ class WorkoutJournal extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff285c49)),
       ),
       // Emulator mode is resolved before any saved configuration.
-      home: useEmulators
-          ? Connecting(connection: connectEmulators())
-          : _startup(),
+      home: UpdateHost(
+        checks: Checks(
+          enabled:
+              kReleaseMode &&
+              !useEmulators &&
+              const String.fromEnvironment('FIREBASE_PROJECT_ID').isEmpty,
+        ),
+        child: useEmulators
+            ? Connecting(connection: connectEmulators())
+            : _startup(),
+      ),
     );
   }
 
@@ -72,8 +84,12 @@ class Connecting extends StatelessWidget {
       future: connection,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return const Scaffold(
-            body: SafeArea(
+          return Scaffold(
+            appBar: AppBar(
+              title: const Text('Pawisdom'),
+              actions: const [UpdateSettings()],
+            ),
+            body: const SafeArea(
               child: Center(
                 child: Text(
                   'Firebase configuration is unavailable. Check the project settings for this build.',
@@ -83,8 +99,12 @@ class Connecting extends StatelessWidget {
           );
         }
         if (snapshot.connectionState != ConnectionState.done) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
+          return Scaffold(
+            appBar: AppBar(
+              title: const Text('Pawisdom'),
+              actions: const [UpdateSettings()],
+            ),
+            body: const Center(child: CircularProgressIndicator()),
           );
         }
         return const AuthGate();
@@ -95,7 +115,9 @@ class Connecting extends StatelessWidget {
 
 /// Journal sign-in is separate from setup: each project has its own accounts.
 class AuthGate extends StatelessWidget {
-  const AuthGate({super.key});
+  const AuthGate({super.key, this.authState});
+
+  final Stream<User?>? authState;
 
   @override
   Widget build(BuildContext context) {
@@ -107,11 +129,15 @@ class AuthGate extends StatelessWidget {
     }
     final generation = session?.generation;
     return StreamBuilder<User?>(
-      stream: services.auth.authStateChanges(),
+      stream: authState ?? services.auth.authStateChanges(),
       builder: (context, auth) {
         if (auth.connectionState == ConnectionState.waiting) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
+          return Scaffold(
+            appBar: AppBar(
+              title: const Text('Pawisdom'),
+              actions: const [UpdateSettings()],
+            ),
+            body: const Center(child: CircularProgressIndicator()),
           );
         }
         final user = auth.data;
@@ -166,6 +192,9 @@ class _JournalHomeState extends State<JournalHome> with WidgetsBindingObserver {
     return Scaffold(
       appBar: AppBar(
         title: Text(page == 0 ? 'Today' : 'History'),
+        leading: UpdateHost.of(context)?.available == true
+            ? const UpdateSettings()
+            : null,
         actions: [
           if (page == 1)
             IconButton(

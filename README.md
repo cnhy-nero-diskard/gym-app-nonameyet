@@ -126,6 +126,12 @@ firebase emulators:exec --project demo-fitness-journal --only auth,firestore 'ba
 
 The Health Connect fixture check also accepts `HEALTH_FIXTURE_ORIGIN` as a Dart define. On a dedicated device, supply the origin of a synthetic one-hour session and grant exercise read permission. With `CHECK_HEART=true`, grant optional heart-rate access and provide one associated 118 BPM sample. The unavailable-device check uses `EXPECT_UNAVAILABLE=true`.
 
+## Check for updates
+
+Public Android builds check GitHub for stable releases at launch, at most once every 24 hours. You can use **Settings → Check for updates** from setup, sign-in or the journal at any time. The check sends no Firebase credentials or workout data. Personal and debug builds skip it.
+
+Review the notes and choose **Later** to wait for the next eligible launch or **Skip this version** to wait for a higher build. A manual check can still find a skipped version. Prompts wait while you log a workout. Downloads require your approval, and Android asks separately before installing.
+
 ## Build a release
 
 Release builds are signed with a dedicated release key and checked before anyone installs them. A release build without the key fails. It never falls back to the debug key.
