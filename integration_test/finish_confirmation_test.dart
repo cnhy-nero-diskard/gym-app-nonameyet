@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,13 +15,20 @@ void main() {
   testWidgets('only an explicit confirmation saves a workout or activity', (
     t,
   ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(800, 1080);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
     await connectEmulators();
     final user = (await FirebaseAuth.instance.signInAnonymously()).user!;
     final store = JournalStore(user.uid);
     const server = GetOptions(source: Source.server);
     await t.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: LiveNote(store: store)),
+        home: Scaffold(
+          appBar: AppBar(title: const Text('Workout')),
+          body: LiveNote(store: store),
+        ),
       ),
     );
     await t.pumpAndSettle();
@@ -67,9 +75,39 @@ void main() {
       fail('Draft interpretation did not settle');
     }
 
+    Future<Map<String, dynamic>> savedDraftWithLine(String text) async {
+      for (var attempt = 0; attempt < 50; attempt++) {
+        final data = (await store.draft.get(server)).data()!;
+        if ((data['lines'] as List).any((line) => line['text'] == text)) {
+          return data;
+        }
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      fail('Draft line "$text" was not saved');
+    }
+
     final draft = await settledDraft();
     expect(draft['items'], hasLength(2));
     expect(draft['activeId'], draft['items'][1]['id']);
+
+    final finishBeforeFirstFrame = find.text('Finish');
+    await reveal(finishBeforeFirstFrame);
+    await t.tap(finishBeforeFirstFrame);
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      t.binding.handleAppLifecycleStateChanged(state);
+    }
+    await t.pumpAndSettle();
+    expect(find.byType(FinishConfirmation), findsNothing);
+    expect(t.widget<TextField>(note).controller!.text, workout);
+    expect((await store.draft.get(server)).data(), draft);
+    expect((await store.sessions.get(server)).docs, isEmpty);
 
     for (final dismissal in ['expiry', 'back', 'background']) {
       await press('Finish');
@@ -107,6 +145,7 @@ void main() {
       find.byType(FinishConfirmation, skipOffstage: false),
       findsOneWidget,
     );
+    await t.pump(kDoubleTapTimeout);
     await press('Finish workout');
     expect((await store.sessions.get(server)).docs.single['original'], workout);
     expect((await store.draft.get(server)).exists, isFalse);
@@ -116,10 +155,44 @@ void main() {
     const activity = 'pickleball 75 min';
     await t.enterText(note, activity);
     await t.pumpAndSettle();
+    final activityDraft = await savedDraftWithLine(activity);
     await press('Finish');
     await press('Continue workout');
     expect((await store.sessions.get(server)).size, 1);
-    await press('Finish');
+
+    final finishButton = find.ancestor(
+      of: find.text('Finish'),
+      matching: find.byType(FilledButton),
+    );
+    await reveal(finishButton);
+    final activityFinishPoint = t.getCenter(finishButton);
+    await t.tapAt(activityFinishPoint);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 180));
+    final confirmButton = find.ancestor(
+      of: find.text('Finish workout'),
+      matching: find.byType(TextButton),
+    );
+    expect(t.getRect(confirmButton).contains(activityFinishPoint), isTrue);
+    await t.tapAt(activityFinishPoint);
+    await t.pumpAndSettle();
+    expect(find.byType(FinishConfirmation), findsOneWidget);
+    expect((await store.sessions.get(server)).size, 1);
+    expect((await store.draft.get(server)).data(), activityDraft);
+    await t.pump(kDoubleTapTimeout);
+
+    await reveal(note, -220);
+    expect(t.widget<TextField>(note).controller!.text, activity);
+    await reveal(finishButton);
+    final finishPoint = t.getCenter(finishButton);
+    await t.tapAt(finishPoint);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 180));
+    expect(t.getRect(confirmButton).contains(finishPoint), isTrue);
+    await t.tapAt(finishPoint);
+    await t.pumpAndSettle();
+    expect((await store.sessions.get(server)).size, 1);
+    expect((await store.draft.get(server)).data(), activityDraft);
     await press('Finish workout');
     final saved = (await store.sessions.get(server)).docs;
     expect(saved, hasLength(2));

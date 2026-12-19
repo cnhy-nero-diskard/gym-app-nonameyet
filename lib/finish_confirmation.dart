@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:material_ui/material_ui.dart';
 
 class FinishConfirmation extends StatefulWidget {
@@ -17,13 +18,18 @@ class FinishConfirmation extends StatefulWidget {
 class _FinishConfirmationState extends State<FinishConfirmation>
     with WidgetsBindingObserver {
   late final Timer timer;
+  late final Timer confirmationDelay;
   late int remaining = widget.duration.inSeconds;
+  bool canConfirm = false;
   bool closed = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    confirmationDelay = Timer(kDoubleTapTimeout, () {
+      if (mounted) setState(() => canConfirm = true);
+    });
     timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       final seconds = widget.duration.inSeconds - timer.tick;
       if (seconds <= 0) {
@@ -36,9 +42,14 @@ class _FinishConfirmationState extends State<FinishConfirmation>
 
   void close(bool confirmed) {
     // Back or a barrier tap may already have started the exit animation.
-    if (closed || ModalRoute.of(context)?.isCurrent != true) return;
+    if (closed ||
+        (confirmed && !canConfirm) ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
     closed = true;
     timer.cancel();
+    confirmationDelay.cancel();
     Navigator.of(context).pop(confirmed);
   }
 
@@ -53,6 +64,7 @@ class _FinishConfirmationState extends State<FinishConfirmation>
   @override
   void dispose() {
     timer.cancel();
+    confirmationDelay.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -70,7 +82,7 @@ class _FinishConfirmationState extends State<FinishConfirmation>
     ),
     actions: [
       TextButton(
-        onPressed: () => close(true),
+        onPressed: canConfirm ? () => close(true) : null,
         child: const Text('Finish workout'),
       ),
       FilledButton(

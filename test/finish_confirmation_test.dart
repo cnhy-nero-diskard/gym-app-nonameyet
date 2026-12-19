@@ -4,25 +4,40 @@ import 'package:pawisdom/finish_confirmation.dart';
 
 void main() {
   Future<List<bool?>> open(
-    WidgetTester t, [
+    WidgetTester t, {
     FinishConfirmation dialog = const FinishConfirmation(),
-  ]) async {
+    bool settle = true,
+  }) async {
     final results = <bool?>[];
     await t.pumpWidget(const MaterialApp(home: Scaffold()));
     showDialog<bool>(
       context: t.element(find.byType(Scaffold)),
       builder: (_) => dialog,
     ).then(results.add);
-    await t.pumpAndSettle();
+    if (settle) {
+      await t.pumpAndSettle();
+    } else {
+      await t.pump();
+    }
     return results;
   }
 
-  testWidgets('explicit confirmation resolves once even on a double tap', (
+  testWidgets('ignores the opening double tap but keeps Continue available', (
     t,
   ) async {
-    final results = await open(t);
+    final results = await open(t, settle: false);
+    expect(t.widget<TextButton>(find.byType(TextButton)).onPressed, isNull);
+    expect(
+      t.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNotNull,
+    );
+    await t.pump(const Duration(milliseconds: 180));
+    expect(t.widget<TextButton>(find.byType(TextButton)).onPressed, isNull);
+    expect(results, isEmpty);
+    await t.pump(const Duration(milliseconds: 121));
+    expect(t.widget<TextButton>(find.byType(TextButton)).onPressed, isNotNull);
     await t.tap(find.text('Finish workout'));
-    await t.tap(find.text('Finish workout'));
+    await t.tap(find.text('Finish workout'), warnIfMissed: false);
     await t.pumpAndSettle();
     await t.pump(const Duration(seconds: 6));
     expect(results, [true]);

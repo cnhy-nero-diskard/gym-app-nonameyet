@@ -27,7 +27,7 @@ class LiveNote extends StatefulWidget {
   State<LiveNote> createState() => _LiveNoteState();
 }
 
-class _LiveNoteState extends State<LiveNote> {
+class _LiveNoteState extends State<LiveNote> with WidgetsBindingObserver {
   final note = TextEditingController();
   late final StreamSubscription<DocumentSnapshot<Fields>> subscription;
   late String sessionId;
@@ -386,20 +386,43 @@ class _LiveNoteState extends State<LiveNote> {
   }
 
   bool confirming = false;
+  Route<bool>? finishConfirmationRoute;
 
   Future<void> confirmFinish() async {
     if (confirming) return;
     setState(() => confirming = true);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final route = DialogRoute<bool>(
+      context: context,
+      builder: (_) => const FinishConfirmation(),
+      themes: InheritedTheme.capture(from: context, to: navigator.context),
+    );
+    finishConfirmationRoute = route;
+    WidgetsBinding.instance.addObserver(this);
     try {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (_) => const FinishConfirmation(),
-      );
+      final confirmed = await navigator.push(route);
       if (mounted && confirmed == true && note.text.trim().isNotEmpty) {
         finish();
       }
     } finally {
+      WidgetsBinding.instance.removeObserver(this);
+      if (identical(finishConfirmationRoute, route)) {
+        finishConfirmationRoute = null;
+      }
       if (mounted) setState(() => confirming = false);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.hidden &&
+        state != AppLifecycleState.paused) {
+      return;
+    }
+    final route = finishConfirmationRoute;
+    final navigator = route?.navigator;
+    if (route != null && route.isActive && navigator != null) {
+      navigator.removeRoute(route, false);
     }
   }
 
