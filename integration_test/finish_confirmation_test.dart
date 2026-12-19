@@ -15,10 +15,6 @@ void main() {
   testWidgets('only an explicit confirmation saves a workout or activity', (
     t,
   ) async {
-    t.view.devicePixelRatio = 1;
-    t.view.physicalSize = const Size(800, 1080);
-    addTearDown(t.view.resetPhysicalSize);
-    addTearDown(t.view.resetDevicePixelRatio);
     await connectEmulators();
     final user = (await FirebaseAuth.instance.signInAnonymously()).user!;
     final store = JournalStore(user.uid);
@@ -57,12 +53,15 @@ void main() {
 
     await press('Choose routine');
     await t.enterText(find.byType(TextField).first, 'Bench press\nCable row');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await t.pumpAndSettle();
     await press('Review exercises');
     await press('Save and use routine');
     await press('Cable row');
     const workout = 'Bench press 20kg 8rps';
     await reveal(note);
     await t.enterText(note, workout);
+    FocusManager.instance.primaryFocus?.unfocus();
     await t.pumpAndSettle();
     // Let the debounced interpretation finish before comparing whole drafts.
     Future<Map<String, dynamic>> settledDraft() async {
@@ -75,15 +74,21 @@ void main() {
       fail('Draft interpretation did not settle');
     }
 
-    Future<Map<String, dynamic>> savedDraftWithLine(String text) async {
+    Future<Map<String, dynamic>> settledDraftWithLine(String text) async {
       for (var attempt = 0; attempt < 50; attempt++) {
         final data = (await store.draft.get(server)).data()!;
-        if ((data['lines'] as List).any((line) => line['text'] == text)) {
-          return data;
+        final lines = data['lines'] as List;
+        final matches = lines.where((line) => line['text'] == text);
+        if (matches.isNotEmpty) {
+          final annotations = data['annotations'] as Map;
+          final annotation = annotations[matches.first['id']] as Map?;
+          if (annotation != null && annotation['state'] != 'pending') {
+            return data;
+          }
         }
         await t.pump(const Duration(milliseconds: 100));
       }
-      fail('Draft line "$text" was not saved');
+      fail('Draft line "$text" did not settle');
     }
 
     final draft = await settledDraft();
@@ -154,38 +159,16 @@ void main() {
     expect(t.widget<TextField>(note).controller!.text, isEmpty);
     const activity = 'pickleball 75 min';
     await t.enterText(note, activity);
+    FocusManager.instance.primaryFocus?.unfocus();
     await t.pumpAndSettle();
-    final activityDraft = await savedDraftWithLine(activity);
-    final finishButton = find.ancestor(
-      of: find.text('Finish'),
-      matching: find.byType(FilledButton),
-    );
-    await reveal(finishButton);
-    final finishButtonRect = t.getRect(finishButton);
+    final activityDraft = await settledDraftWithLine(activity);
     await press('Finish');
-    final confirmButton = find.ancestor(
-      of: find.text('Finish workout'),
-      matching: find.byType(TextButton),
-    );
-    final confirmButtonRect = t.getRect(confirmButton);
-    final overlap = finishButtonRect.intersect(confirmButtonRect);
-    expect(overlap.isEmpty, isFalse);
-    final overlapPoint = overlap.center;
-    expect(finishButtonRect.contains(overlapPoint), isTrue);
-    expect(confirmButtonRect.contains(overlapPoint), isTrue);
     await press('Continue workout');
     expect(find.byType(FinishConfirmation), findsNothing);
     expect((await store.sessions.get(server)).size, 1);
     expect((await store.draft.get(server)).data(), activityDraft);
 
-    await reveal(finishButton);
-    expect(t.getRect(finishButton).contains(overlapPoint), isTrue);
-    await t.tapAt(overlapPoint);
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 180));
-    expect(t.getRect(confirmButton).contains(overlapPoint), isTrue);
-    await t.tapAt(overlapPoint);
-    await t.pump();
+    await press('Finish');
     expect(find.byType(FinishConfirmation), findsOneWidget);
     expect((await store.sessions.get(server)).size, 1);
     expect((await store.draft.get(server)).data(), activityDraft);

@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pawisdom/finish_confirmation.dart';
@@ -42,6 +43,82 @@ void main() {
     await t.pump(const Duration(seconds: 6));
     expect(results, [true]);
     expect(find.byType(Scaffold), findsOneWidget);
+  });
+
+  testWidgets('a tap at the Finish overlap cannot confirm while opening', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(800, 1080);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+
+    final results = <bool?>[];
+    final finish = find.byKey(const ValueKey('finish'));
+    final confirmationButton = find.ancestor(
+      of: find.text('Finish workout'),
+      matching: find.byType(TextButton),
+    );
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: const Alignment(0, .1),
+            child: Builder(
+              builder: (context) => FilledButton(
+                key: const ValueKey('finish'),
+                onPressed: () {
+                  showDialog<bool>(
+                    context: context,
+                    builder: (_) => const FinishConfirmation(),
+                  ).then(results.add);
+                },
+                child: const Text('Finish'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await t.tap(finish);
+    await t.pumpAndSettle();
+    final overlap = t.getRect(finish).intersect(t.getRect(confirmationButton));
+    expect(
+      overlap.isEmpty,
+      isFalse,
+      reason: 'Finish ${t.getRect(finish)} did not overlap '
+          'confirmation ${t.getRect(confirmationButton)}',
+    );
+    final overlapPoint = overlap.center;
+    expect(t.getRect(finish).contains(overlapPoint), isTrue);
+    expect(t.getRect(confirmationButton).contains(overlapPoint), isTrue);
+
+    await t.tap(find.text('Continue workout'));
+    await t.pumpAndSettle();
+    expect(results, [false]);
+
+    Future<void> tapAt(Offset point) async {
+      final gesture = await t.startGesture(point);
+      await gesture.up();
+      await t.pump();
+    }
+
+    await tapAt(overlapPoint);
+    await t.pump(const Duration(milliseconds: 180));
+    expect(t.widget<TextButton>(confirmationButton).onPressed, isNull);
+    await tapAt(overlapPoint);
+    await t.pumpAndSettle();
+    expect(results.where((result) => result == true), isEmpty);
+
+    if (find.byType(FinishConfirmation).evaluate().isEmpty) {
+      await t.tap(finish);
+      await t.pumpAndSettle();
+    }
+    await t.pump(kDoubleTapTimeout);
+    await t.tap(find.text('Finish workout'));
+    await t.pumpAndSettle();
+    expect(results.where((result) => result == true), [true]);
   });
 
   testWidgets('counts down five seconds then continues', (t) async {
