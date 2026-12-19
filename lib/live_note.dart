@@ -6,6 +6,7 @@ import 'updates/settings.dart';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'finish_confirmation.dart';
 import 'journal_store.dart';
 import 'interpretation.dart';
 import 'review.dart';
@@ -26,7 +27,7 @@ class LiveNote extends StatefulWidget {
   State<LiveNote> createState() => _LiveNoteState();
 }
 
-class _LiveNoteState extends State<LiveNote> {
+class _LiveNoteState extends State<LiveNote> with WidgetsBindingObserver {
   final note = TextEditingController();
   late final StreamSubscription<DocumentSnapshot<Fields>> subscription;
   late String sessionId;
@@ -384,6 +385,47 @@ class _LiveNoteState extends State<LiveNote> {
     change(note.text);
   }
 
+  bool confirming = false;
+  Route<bool>? finishConfirmationRoute;
+
+  Future<void> confirmFinish() async {
+    if (confirming) return;
+    setState(() => confirming = true);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final route = DialogRoute<bool>(
+      context: context,
+      builder: (_) => const FinishConfirmation(),
+      themes: InheritedTheme.capture(from: context, to: navigator.context),
+    );
+    finishConfirmationRoute = route;
+    WidgetsBinding.instance.addObserver(this);
+    try {
+      final confirmed = await navigator.push(route);
+      if (mounted && confirmed == true && note.text.trim().isNotEmpty) {
+        finish();
+      }
+    } finally {
+      WidgetsBinding.instance.removeObserver(this);
+      if (identical(finishConfirmationRoute, route)) {
+        finishConfirmationRoute = null;
+      }
+      if (mounted) setState(() => confirming = false);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.hidden &&
+        state != AppLifecycleState.paused) {
+      return;
+    }
+    final route = finishConfirmationRoute;
+    final navigator = route?.navigator;
+    if (route != null && route.isActive && navigator != null) {
+      navigator.removeRoute(route, false);
+    }
+  }
+
   void finish() {
     FocusManager.instance.primaryFocus?.unfocus();
     final activities = manualActivities(
@@ -607,7 +649,9 @@ class _LiveNoteState extends State<LiveNote> {
         ),
         if (pending) const Text('Saved on this device · waiting to sync'),
         FilledButton(
-          onPressed: ready && note.text.trim().isNotEmpty ? finish : null,
+          onPressed: ready && !confirming && note.text.trim().isNotEmpty
+              ? confirmFinish
+              : null,
           child: const Text('Finish'),
         ),
       ],
