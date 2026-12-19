@@ -19,7 +19,7 @@
 
 ## 3. Integration check
 
-- [ ] 3.1 Run `flutter analyze` and `flutter test` and verify both are clean. On the owner's phone, verify these against a release build:
+- [x] 3.1 Run `flutter analyze` and `flutter test` and verify both are clean. On the owner's phone, verify these against a release build:
   - expiry continues the workout;
   - switching apps during the countdown cancels it;
   - pulling down the notification shade does not cancel it;
