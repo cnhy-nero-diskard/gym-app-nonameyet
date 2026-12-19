@@ -79,6 +79,7 @@ void main() {
       await t.enterText(note, 'Cable row 10kg 9x8rps');
       await t.pumpAndSettle();
       await text('Finish');
+      await text('Finish workout');
       await press(find.byIcon(Icons.history));
       await text('Cable row 10kg 9x8rps');
       expect(find.textContaining('10 kg × 9'), findsWidgets);

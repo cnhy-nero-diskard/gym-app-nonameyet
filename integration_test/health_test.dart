@@ -75,6 +75,8 @@ void main() {
       );
       await t.tap(finish);
       await t.pumpAndSettle();
+      await t.tap(find.text('Finish workout'));
+      await t.pumpAndSettle();
       final manual =
           (await store.sessions.where('kind', isEqualTo: 'activity').get())
               .docs

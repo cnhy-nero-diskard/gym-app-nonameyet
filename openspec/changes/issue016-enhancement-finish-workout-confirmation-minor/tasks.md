@@ -12,10 +12,10 @@
 
 ## 2. Wire it into the workout note
 
-- [ ] 2.1 In `lib/live_note.dart`, route the **Finish** button through `confirmFinish()`.
+- [x] 2.1 In `lib/live_note.dart`, route the **Finish** button through `confirmFinish()`.
   - `confirmFinish()` sets a `confirming` flag, disables **Finish** while the dialog is open, and calls the unchanged `finish()` only on `true`, and only while the state is still mounted and the note is non-empty.
   - Verify with a new `integration_test/finish_confirmation_test.dart` against the Firebase emulators, set up like `workout_flow_test.dart`. `LiveNote` has no unit-test fake store. Expiry, Back and backgrounding must leave the note text, routine items, active exercise and draft unchanged, with no session saved. Confirming must save exactly one session, including after rapid taps on **Finish**. A standalone `pickleball 75 min` note must also need confirmation.
-- [ ] 2.2 Update `integration_test/workout_flow_test.dart` and `integration_test/health_test.dart` to tap **Finish workout** after **Finish**. Verify that both pass on the emulator, set up as in the device-test setup.
+- [x] 2.2 Update `integration_test/workout_flow_test.dart` and `integration_test/health_test.dart` to tap **Finish workout** after **Finish**. Verify that both pass on the emulator, set up as in the device-test setup.
 
 ## 3. Integration check
 

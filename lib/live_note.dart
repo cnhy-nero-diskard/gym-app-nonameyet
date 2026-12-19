@@ -6,6 +6,7 @@ import 'updates/settings.dart';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'finish_confirmation.dart';
 import 'journal_store.dart';
 import 'interpretation.dart';
 import 'review.dart';
@@ -384,6 +385,24 @@ class _LiveNoteState extends State<LiveNote> {
     change(note.text);
   }
 
+  bool confirming = false;
+
+  Future<void> confirmFinish() async {
+    if (confirming) return;
+    setState(() => confirming = true);
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (_) => const FinishConfirmation(),
+      );
+      if (mounted && confirmed == true && note.text.trim().isNotEmpty) {
+        finish();
+      }
+    } finally {
+      if (mounted) setState(() => confirming = false);
+    }
+  }
+
   void finish() {
     FocusManager.instance.primaryFocus?.unfocus();
     final activities = manualActivities(
@@ -607,7 +626,9 @@ class _LiveNoteState extends State<LiveNote> {
         ),
         if (pending) const Text('Saved on this device · waiting to sync'),
         FilledButton(
-          onPressed: ready && note.text.trim().isNotEmpty ? finish : null,
+          onPressed: ready && !confirming && note.text.trim().isNotEmpty
+              ? confirmFinish
+              : null,
           child: const Text('Finish'),
         ),
       ],
