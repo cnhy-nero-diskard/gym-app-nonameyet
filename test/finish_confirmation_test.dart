@@ -87,7 +87,8 @@ void main() {
     expect(
       overlap.isEmpty,
       isFalse,
-      reason: 'Finish ${t.getRect(finish)} did not overlap '
+      reason:
+          'Finish ${t.getRect(finish)} did not overlap '
           'confirmation ${t.getRect(confirmationButton)}',
     );
     final overlapPoint = overlap.center;
