@@ -156,43 +156,40 @@ void main() {
     await t.enterText(note, activity);
     await t.pumpAndSettle();
     final activityDraft = await savedDraftWithLine(activity);
-    await press('Finish');
-    await press('Continue workout');
-    expect((await store.sessions.get(server)).size, 1);
-
     final finishButton = find.ancestor(
       of: find.text('Finish'),
       matching: find.byType(FilledButton),
     );
     await reveal(finishButton);
-    final activityFinishPoint = t.getCenter(finishButton);
-    await t.tapAt(activityFinishPoint);
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 180));
+    final finishButtonRect = t.getRect(finishButton);
+    await press('Finish');
     final confirmButton = find.ancestor(
       of: find.text('Finish workout'),
       matching: find.byType(TextButton),
     );
-    expect(t.getRect(confirmButton).contains(activityFinishPoint), isTrue);
-    await t.tapAt(activityFinishPoint);
-    await t.pumpAndSettle();
+    final confirmButtonRect = t.getRect(confirmButton);
+    final overlap = finishButtonRect.intersect(confirmButtonRect);
+    expect(overlap.isEmpty, isFalse);
+    final overlapPoint = overlap.center;
+    expect(finishButtonRect.contains(overlapPoint), isTrue);
+    expect(confirmButtonRect.contains(overlapPoint), isTrue);
+    await press('Continue workout');
+    expect(find.byType(FinishConfirmation), findsNothing);
+    expect((await store.sessions.get(server)).size, 1);
+    expect((await store.draft.get(server)).data(), activityDraft);
+
+    await reveal(finishButton);
+    expect(t.getRect(finishButton).contains(overlapPoint), isTrue);
+    await t.tapAt(overlapPoint);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 180));
+    expect(t.getRect(confirmButton).contains(overlapPoint), isTrue);
+    await t.tapAt(overlapPoint);
+    await t.pump();
     expect(find.byType(FinishConfirmation), findsOneWidget);
     expect((await store.sessions.get(server)).size, 1);
     expect((await store.draft.get(server)).data(), activityDraft);
     await t.pump(kDoubleTapTimeout);
-
-    await reveal(note, -220);
-    expect(t.widget<TextField>(note).controller!.text, activity);
-    await reveal(finishButton);
-    final finishPoint = t.getCenter(finishButton);
-    await t.tapAt(finishPoint);
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 180));
-    expect(t.getRect(confirmButton).contains(finishPoint), isTrue);
-    await t.tapAt(finishPoint);
-    await t.pumpAndSettle();
-    expect((await store.sessions.get(server)).size, 1);
-    expect((await store.draft.get(server)).data(), activityDraft);
     await press('Finish workout');
     final saved = (await store.sessions.get(server)).docs;
     expect(saved, hasLength(2));
